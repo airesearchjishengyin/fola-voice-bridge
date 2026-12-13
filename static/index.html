@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Fola 耳机语音桥</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111c33;
+      --card-2: #172542;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --border: rgba(148, 163, 184, 0.18);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 14px 14px 40px;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .header { display: flex; align-items: center; justify-content: space-between; padding: 2px; }
+    .title { font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
+    .badge {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16); color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .badge.live { background: rgba(34, 197, 94, 0.18); color: #86efac; border-color: rgba(34, 197, 94, 0.4); }
+    .badge.wake { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
+    .badge.err { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+
+    .card {
+      background: rgba(17, 28, 51, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 15px;
+      backdrop-filter: blur(10px);
+    }
+    .card-title {
+      font-size: 13px; color: var(--muted); margin: 0 0 10px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+
+    .hero-btn {
+      width: 100%; padding: 15px 16px; border-radius: 14px; border: none;
+      font-size: 16px; font-weight: 700; color: #04131c;
+      background: linear-gradient(135deg, #38bdf8, #34d399);
+      box-shadow: 0 8px 22px rgba(56, 189, 248, 0.24);
+      cursor: pointer; transition: transform 0.12s ease;
+    }
+    .hero-btn:active { transform: scale(0.98); }
+    .hero-btn.active {
+      background: linear-gradient(135deg, #ef4444, #f97316);
+      color: #fff; box-shadow: 0 8px 22px rgba(239, 68, 68, 0.26);
+    }
+
+    /* Big thumb-friendly Hold-to-Talk PTT Pad */
+    .ptt-pad {
+      width: 100%;
+      margin-top: 12px;
+      padding: 28px 16px;
+      border-radius: 18px;
+      border: 2px dashed rgba(148, 163, 184, 0.35);
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+      color: #e2e8f0;
+      font-size: 18px;
+      font-weight: 700;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      transition: all 0.12s ease;
+    }
+    .ptt-pad .sub {
+      display: block; margin-top: 6px; font-size: 12px; font-weight: 400; color: var(--muted);
+    }
+    .ptt-pad.open {
+      border-style: solid;
+      border-color: #22c55e;
+      background: linear-gradient(135deg, rgba(22, 163, 74, 0.38), rgba(14, 116, 144, 0.35));
+      color: #bbf7d0;
+      box-shadow: 0 0 28px rgba(34, 197, 94, 0.32);
+      transform: scale(0.99);
+    }
+    .ptt-pad.open .sub { color: #dcfce7; }
+
+    .row { display: flex; gap: 10px; margin-top: 10px; }
+    .btn {
+      flex: 1; padding: 11px 10px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--card-2);
+      color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn.on { background: rgba(56, 189, 248, 0.22); border-color: rgba(56, 189, 248, 0.55); color: #bae6fd; }
+    .btn.warn { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
+    .btn.ok { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.5); color: #bbf7d0; }
+
+    .meter-wrap { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+    .meter-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+    .meter-label { width: 76px; flex-shrink: 0; }
+    .meter-bar { flex: 1; height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden; }
+    .meter-fill { height: 100%; width: 0%; border-radius: 999px; transition: width 0.08s linear; }
+    .meter-fill.up { background: linear-gradient(90deg, #38bdf8, #818cf8); }
+    .meter-fill.down { background: linear-gradient(90deg, #22c55e, #a3e635); }
+
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .field input, .field select {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0b1426; color: var(--text); font-size: 14px;
+    }
+
+    .status-line {
+      margin-top: 10px; font-size: 12px; color: var(--muted);
+      line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+    }
+    .wake-box {
+      margin-top: 8px; padding: 9px 11px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72); font-size: 12px; color: #cbd5e1;
+      line-height: 1.5;
+    }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .pill {
+      font-size: 11px; color: var(--muted);
+      background: rgba(148, 163, 184, 0.1);
+      padding: 4px 8px; border-radius: 8px;
+    }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+    .slider-row input { flex: 1; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="title">Fola 耳机语音桥</div>
+      <div id="statusBadge" class="badge">未连接</div>
+    </div>
+
+    <!-- 主控 + 对讲门控区 -->
+    <div class="card">
+      <div class="card-title">
+        <span id="gateHeadline">闭麦待机（仅门控 Antigravity）</span>
+        <span id="rttText">延迟 --</span>
+      </div>
+      <button id="callBtn" class="hero-btn">连接音频并进入待机</button>
+
+      <!-- 按住说话大按钮 -->
+      <button id="pttPad" class="ptt-pad" type="button">
+        按住说话（松手自动闭麦）
+        <span id="pttSub" class="sub">未按键时 Fola 听不到环境杂音 · 手忙/放口袋直接说 “Hey Google” 或 “嗨谷歌”</span>
+      </button>
+
+      <div class="row">
+        <button id="sleepNowBtn" class="btn">立刻闭麦待机</button>
+        <button id="muteSpkBtn" class="btn">耳机声音：开</button>
+      </div>
+      <div class="slider-row">
+        <span>播放音量</span>
+        <input id="volSlider" type="range" min="0" max="200" value="100" />
+        <span id="volVal">100%</span>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter-row">
+          <span class="meter-label">麦克风采集</span>
+          <div class="meter-bar"><div id="upMeter" class="meter-fill up"></div></div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">Fola 声音</span>
+          <div class="meter-bar"><div id="downMeter" class="meter-fill down"></div></div>
+        </div>
+      </div>
+      <div class="status-line" id="statusText">准备就绪。全链路走广域网（不依赖数据线），连接后默认闭麦待机：按住大按钮说话、按蓝牙耳机按键切换，或放口袋说 “Hey Google / 嗨谷歌” 唤醒。</div>
+    </div>
+
+    <!-- 门控与口袋离线唤醒设置 -->
+    <div class="card">
+      <div class="card-title">
+        <span>门控与口袋离线唤醒（Mac 本地 Whisper）</span>
+        <span id="agentStateText">待机</span>
+      </div>
+      <div class="field">
+        <label for="gateModeSelect">麦克风触发模式（只针对 Antigravity，不影响微信和电话）</label>
+        <select id="gateModeSelect">
+          <option value="ptt_wake">按住说话 + 口袋提示语唤醒（推荐）</option>
+          <option value="ptt_only">仅按住说话（禁用提示语唤醒，绝不误触发）</option>
+          <option value="open">自由通话（全程开麦，不门控）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="wakeWordsInput">口袋唤醒提示语（逗号分隔，唤醒后会“叮咚”一声）</label>
+        <input id="wakeWordsInput" type="text" value="hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola" />
+      </div>
+      <div class="row">
+        <button id="saveGateBtn" class="btn on">保存唤醒词与模式</button>
+        <button id="toggleWakeManualBtn" class="btn ok">手动开麦/闭麦</button>
+      </div>
+      <div class="row">
+        <button id="restartFolaBtn" class="btn warn">重启 Fola（续聊）</button>
+        <button id="stopFolaBtn" class="btn">结束 Fola 会话</button>
+      </div>
+      <div class="row">
+        <button id="testToneBtn" class="btn">测试手机出声</button>
+        <button id="autoLaunchToggle" class="btn on">连线自动拉起：开</button>
+      </div>
+      <div id="wakeBox" class="wake-box">离线唤醒引擎状态：待连接检测。唤醒后保持对话，静默 15 秒或说“休眠/闭麦”会自动回到闭麦待机（响“嘟咚”）。</div>
+    </div>
+
+    <!-- Mac 声卡与兼容设置 -->
+    <div class="card">
+      <div class="card-title">
+        <span>Mac 音频路由与令牌</span>
+        <button id="refreshDevBtn" class="btn" style="flex:0;padding:4px 10px;font-size:12px;">刷新</button>
+      </div>
+      <div class="field">
+        <label for="modeSelect">通道模式</label>
+        <select id="modeSelect">
+          <option value="auto">独立零串音专通道（推荐 · 不占 Mac 扬声器）</option>
+          <option value="blackhole">BlackHole 虚拟声卡模式（仅桌面 App 需要）</option>
+          <option value="loopback">回环测试（仅测试蓝牙耳机延迟）</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="routeVirtualBtn" class="btn">切到虚拟声卡 (BH 16ch)</button>
+        <button id="routeSpeakerBtn" class="btn">恢复 Mac 扬声器</button>
+      </div>
+      <div class="pill-row" id="devPills">
+        <span class="pill">尚未查询 Mac 声卡状态</span>
+      </div>
+      <div class="field" style="margin-top:12px;">
+        <label for="tokenInput">访问令牌（已自动保存）</label>
+        <input id="tokenInput" type="password" placeholder="粘贴 Mac 端访问令牌" />
+      </div>
+      <div class="row">
+        <button id="saveTokenBtn" class="btn">保存令牌</button>
+        <button id="audioRouteModeBtn" class="btn">蓝牙兼容播放：关</button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="sinkAudio" autoplay playsinline class="hidden"></audio>
+
+  <script>
+    const WIRE_RATE = 24000;
+    const FRAME_SAMPLES = 480;
+
+    const BASE_PATH = (() => {
+      let p = window.location.pathname;
+      if (p.endsWith("/index.html")) p = p.slice(0, -"/index.html".length);
+      if (p.endsWith("/")) p = p.slice(0, -1);
+      return p;
+    })();
+
+    const apiUrl = (sub) => `${BASE_PATH}${sub}`;
+    const wsUrl = (sub) => {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      return `${proto}//${window.location.host}${BASE_PATH}${sub}`;
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const statusBadge = $("statusBadge");
+    const statusText = $("statusText");
+    const gateHeadline = $("gateHeadline");
+    const rttText = $("rttText");
+    const callBtn = $("callBtn");
+    const pttPad = $("pttPad");
+    const pttSub = $("pttSub");
+    const sleepNowBtn = $("sleepNowBtn");
+    const muteSpkBtn = $("muteSpkBtn");
+    const volSlider = $("volSlider");
+    const volVal = $("volVal");
+    const upMeter = $("upMeter");
+    const downMeter = $("downMeter");
+    const gateModeSelect = $("gateModeSelect");
+    const wakeWordsInput = $("wakeWordsInput");
+    const saveGateBtn = $("saveGateBtn");
+    const toggleWakeManualBtn = $("toggleWakeManualBtn");
+    const restartFolaBtn = $("restartFolaBtn");
+    const stopFolaBtn = $("stopFolaBtn");
+    const testToneBtn = $("testToneBtn");
+    const autoLaunchToggle = $("autoLaunchToggle");
+    const wakeBox = $("wakeBox");
+    const agentStateText = $("agentStateText");
+    const modeSelect = $("modeSelect");
+    const devPills = $("devPills");
+    const tokenInput = $("tokenInput");
+    const audioRouteModeBtn = $("audioRouteModeBtn");
+    const sinkAudio = $("sinkAudio");
+
+    function initToken() {
+      const hash = window.location.hash || "";
+      const m = hash.match(/token=([^&]+)/);
+      if (m && m[1]) {
+        const tok = decodeURIComponent(m[1]);
+        localStorage.setItem("fola_bridge_token", tok);
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      tokenInput.value = localStorage.getItem("fola_bridge_token") || "";
+      const savedWake = localStorage.getItem("fola_wake_words");
+      if (savedWake) wakeWordsInput.value = savedWake;
+      const savedMode = localStorage.getItem("fola_gate_mode");
+      if (savedMode) gateModeSelect.value = savedMode;
+    }
+
+    function getToken() {
+      return (tokenInput.value || localStorage.getItem("fola_bridge_token") || "").trim();
+    }
+
+    function parseWakeWords() {
+      return wakeWordsInput.value
+        .split(/[,，\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    let ws = null;
+    let captureCtx = null;
+    let playbackCtx = null;
+    let micStream = null;
+    let captureNode = null;
+    let playbackNode = null;
+    let pingTimer = null;
+    let reconnectTimer = null;
+    let agentPollTimer = null;
+    let reconnectAttempt = 0;
+    let wakeLock = null;
+    let spkMuted = false;
+    let useAudioElementSink = false;
+    let autoLaunchFola = true;
+    let isConnected = false;
+    let isConnecting = false;
+    let userHungUp = false;
+    let triggeredFolaForThisCall = false;
+    let pttPointerDown = false;
+
+    function setBadge(text, cls = "") {
+      statusBadge.textContent = text;
+      statusBadge.className = "badge " + cls;
+    }
+
+    function logStatus(msg) {
+      statusText.textContent = msg;
+    }
+
+    function renderGate(g) {
+      if (!g) return;
+      const open = Boolean(g.mic_open);
+      pttPad.classList.toggle("open", open);
+
+      if (g.state === "ptt_held") {
+        gateHeadline.textContent = "🟢 按住说话中（麦克风已打开）";
+        pttPad.firstChild.textContent = "正在说话...（松手自动闭麦）";
+        pttSub.textContent = g.last_event || "松开按钮后立即对 Antigravity 静音";
+      } else if (g.state === "wake_active") {
+        gateHeadline.textContent = `🟢 提示语已唤醒（开麦 · 静默 ${g.wake_remaining_sec}s 后自动闭麦）`;
+        pttPad.firstChild.textContent = "已唤醒开麦中（可继续说，或点下方立刻闭麦）";
+        pttSub.textContent = g.last_event || "说「休眠/闭麦」或静默 15 秒自动回到待机";
+      } else if (g.state === "open") {
+        gateHeadline.textContent = "🟢 自由通话模式（全程开麦）";
+        pttPad.firstChild.textContent = "当前为全程开麦模式";
+        pttSub.textContent = "可在下方切回「按住说话 + 口袋提示语唤醒」";
+      } else {
+        gateHeadline.textContent = "⚪ 闭麦待机中（Fola 听不到环境音）";
+        pttPad.firstChild.textContent = "按住说话（松手自动闭麦）";
+        pttSub.textContent = g.mode === "ptt_only"
+          ? "仅按住说话模式（已禁用语音唤醒）"
+          : "手忙/手机在口袋里，直接说 “Hey Google” 或 “嗨谷歌” 唤醒";
+      }
+
+      const eng = g.wake_engine_ready ? "已就绪（离线本地）" : "加载中...";
+      const heard = g.last_heard ? ` | 最近听到：「${g.last_heard}」` : "";
+      wakeBox.textContent = `离线唤醒引擎：${eng}${heard}\n状态：${g.last_event || "待机"}`;
+    }
+
+    async function acquireWakeLock() {
+      try {
+        if ("wakeLock" in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => { wakeLock = null; });
+        }
+      } catch (_) {}
+    }
+
+    async function releaseWakeLock() {
+      try {
+        if (wakeLock) {
+          await wakeLock.release();
+          wakeLock = null;
+        }
+      } catch (_) {}
+    }
+
+    function sendWsJson(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+      }
+      return false;
+    }
+
+    async function pushGateConfig(extra = {}) {
+      const mode = gateModeSelect.value;
+      const wake_words = parseWakeWords();
+      localStorage.setItem("fola_gate_mode", mode);
+      localStorage.setItem("fola_wake_words", wakeWordsInput.value);
+
+      const payload = { mode, wake_words, ...extra };
+      if (sendWsJson({ type: "gate_config", ...payload })) {
+        return;
+      }
+      const token = getToken();
+      if (!token) return;
+      try {
+        const res = await fetch(apiUrl(`/api/gate?token=${encodeURIComponent(token)}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data.gate) renderGate(data.gate);
+      } catch (_) {}
+    }
+
+    function sendPtt(active, source = "screen_ptt") {
+      if (sendWsJson({ type: "ptt", active, source })) {
+        return;
+      }
+      const token = getToken();
+      if (!token) return;
+      fetch(apiUrl(`/api/ptt?token=${encodeURIComponent(token)}`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active, source }),
+      }).then((r) => r.json()).then((d) => { if (d.gate) renderGate(d.gate); }).catch(() => {});
+    }
+
+    function sendToggleWake(source = "manual") {
+      if (sendWsJson({ type: "toggle_wake", source })) {
+        return;
+      }
+      const token = getToken();
+      if (!token) return;
+      fetch(apiUrl(`/api/ptt?token=${encodeURIComponent(token)}`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toggle: true, source }),
+      }).then((r) => r.json()).then((d) => { if (d.gate) renderGate(d.gate); }).catch(() => {});
+    }
+
+    function setupMediaSession(active) {
+      if (!("mediaSession" in navigator)) return;
+      try {
+        if (active) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: "Fola 耳机语音桥（按耳机播放键切换开麦）",
+            artist: "Antigravity Voice Bridge",
+          });
+          navigator.mediaSession.playbackState = "playing";
+          // Allow Bluetooth headset play/pause/next button to toggle mic open/muted in pocket!
+          navigator.mediaSession.setActionHandler("play", () => sendToggleWake("耳机按键"));
+          navigator.mediaSession.setActionHandler("pause", () => sendToggleWake("耳机按键"));
+          navigator.mediaSession.setActionHandler("nexttrack", () => sendToggleWake("耳机切歌键"));
+        } else {
+          navigator.mediaSession.playbackState = "none";
+          navigator.mediaSession.setActionHandler("play", null);
+          navigator.mediaSession.setActionHandler("pause", null);
+          navigator.mediaSession.setActionHandler("nexttrack", null);
+        }
+      } catch (_) {}
+    }
+
+    async function refreshDevices() {
+      const token = getToken();
+      if (!token) {
+        devPills.innerHTML = `<span class="pill">请先填写访问令牌</span>`;
+        return null;
+      }
+      try {
+        const [devRes, gateRes] = await Promise.all([
+          fetch(apiUrl(`/api/devices?token=${encodeURIComponent(token)}`)),
+          fetch(apiUrl(`/api/gate?token=${encodeURIComponent(token)}`)),
+        ]);
+        if (!devRes.ok) {
+          devPills.innerHTML = `<span class="pill">令牌校验失败 (${devRes.status})</span>`;
+          return null;
+        }
+        const data = await devRes.json();
+        const pills = [];
+        pills.push(data.blackhole_ready
+          ? `<span class="pill" style="color:#86efac">BlackHole 2ch + 16ch 就绪</span>`
+          : `<span class="pill" style="color:#fde68a">未检测到 BlackHole</span>`);
+        if (data.system_output) pills.push(`<span class="pill">Mac 输出：${data.system_output}</span>`);
+        if (data.agy_installed) pills.push(`<span class="pill" style="color:#7dd3fc">agy CLI 就绪</span>`);
+        agentStateText.textContent = data.voice_agent_running ? "Fola 已上线" : "待机";
+        devPills.innerHTML = pills.join("");
+
+        if (gateRes.ok) {
+          const gd = await gateRes.json();
+          if (gd.gate) renderGate(gd.gate);
+        }
+        return data;
+      } catch (e) {
+        devPills.innerHTML = `<span class="pill">无法连接 Mac：${e.message}</span>`;
+        return null;
+      }
+    }
+
+    async function setMacSystemOutput(deviceName) {
+      const token = getToken();
+      if (!token) return logStatus("请先填写访问令牌");
+      try {
+        const res = await fetch(apiUrl(`/api/system-output?token=${encodeURIComponent(token)}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device: deviceName }),
+        });
+        const data = await res.json();
+        logStatus(data.ok ? `Mac 输出已切到：${data.system_output}` : `切换失败：${data.message}`);
+        refreshDevices();
+      } catch (e) {
+        logStatus(`切换系统输出失败：${e.message}`);
+      }
+    }
+
+    function pollVoiceAgentReady() {
+      if (agentPollTimer) clearInterval(agentPollTimer);
+      let tries = 0;
+      agentPollTimer = setInterval(async () => {
+        tries += 1;
+        const token = getToken();
+        if (!token || tries > 25) {
+          clearInterval(agentPollTimer);
+          agentPollTimer = null;
+          return;
+        }
+        try {
+          const res = await fetch(apiUrl(`/api/voice-agent/status?token=${encodeURIComponent(token)}`));
+          if (!res.ok) return;
+          const st = await res.json();
+          agentStateText.textContent = st.live_ready ? "Fola 已上线" : (st.status_msg || "启动中...");
+          if (st.live_ready) {
+            logStatus("✅ Fola 已上线！按住大按钮说话，或放口袋里说 “Hey Google / 嗨谷歌”。");
+            clearInterval(agentPollTimer);
+            agentPollTimer = null;
+          } else if (!st.running) {
+            clearInterval(agentPollTimer);
+            agentPollTimer = null;
+          }
+        } catch (_) {}
+      }, 1000);
+    }
+
+    async function triggerFolaVoice(start, opts = {}) {
+      const token = getToken();
+      if (!token) return { ok: false, message: "缺少令牌" };
+      const endpoint = start ? "/api/voice-agent/start" : "/api/voice-agent/stop";
+      try {
+        const res = await fetch(apiUrl(`${endpoint}?token=${encodeURIComponent(token)}`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            speaker: "Fola",
+            duplex: true,
+            force_restart: Boolean(opts.force_restart),
+            continue_last: Boolean(opts.continue_last),
+          }),
+        });
+        const data = await res.json();
+        agentStateText.textContent = data.live_ready ? "Fola 已上线" : (data.running ? "正在接通 Fola..." : "待机");
+        logStatus(data.message || (start ? "已触发拉起 Fola" : "已发送结束指令"));
+        if (start && data.ok && !data.live_ready) {
+          pollVoiceAgentReady();
+        }
+        refreshDevices();
+        return data;
+      } catch (e) {
+        logStatus(`触发 Fola 失败：${e.message}`);
+        return { ok: false, message: e.message };
+      }
+    }
+
+    async function sendTestTone() {
+      const token = getToken();
+      if (!token) return logStatus("请先填写访问令牌");
+      if (playbackCtx && playbackCtx.state === "suspended") await playbackCtx.resume().catch(() => {});
+      if (useAudioElementSink && sinkAudio.srcObject && sinkAudio.paused) await sinkAudio.play().catch(() => {});
+      try {
+        const res = await fetch(apiUrl(`/api/test-tone?token=${encodeURIComponent(token)}`), { method: "POST" });
+        const data = await res.json();
+        logStatus(data.message || "已发送提示音");
+      } catch (e) {
+        logStatus(`测试发声失败：${e.message}`);
+      }
+    }
+
+    async function startCall() {
+      if (isConnected || isConnecting) return;
+      const token = getToken();
+      if (!token) return logStatus("请先在底部输入访问令牌");
+
+      isConnecting = true;
+      userHungUp = false;
+      reconnectAttempt = 0;
+      triggeredFolaForThisCall = false;
+
+      setBadge("连接中...", "wake");
+      callBtn.textContent = "连接中...（点此取消）";
+      callBtn.classList.add("active");
+      logStatus("正在请求麦克风权限并连接家里 Mac...");
+
+      try {
+        await acquireWakeLock();
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+
+        // Strictly isolate capture AudioContext from playback AudioContext so mic NEVER leaks into speaker
+        captureCtx = new AudioCtx({ latencyHint: "interactive" });
+        await captureCtx.resume();
+        await captureCtx.audioWorklet.addModule(apiUrl("/static/audio-worklet.js?v=7"));
+
+        const srcNode = captureCtx.createMediaStreamSource(micStream);
+        captureNode = new AudioWorkletNode(captureCtx, "capture-processor", {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          processorOptions: { targetRate: WIRE_RATE, frameSamples: FRAME_SAMPLES },
+        });
+        const silentGain = captureCtx.createGain();
+        silentGain.gain.value = 0;
+        srcNode.connect(captureNode);
+        captureNode.connect(silentGain);
+        silentGain.connect(captureCtx.destination);
+
+        captureNode.port.onmessage = (ev) => {
+          if (ws && ws.readyState === WebSocket.OPEN && ev.data instanceof ArrayBuffer) {
+            ws.send(ev.data);
+          }
+        };
+
+        // Dedicated playback-only AudioContext (never touches micStream)
+        playbackCtx = new AudioCtx({ latencyHint: "interactive" });
+        await playbackCtx.resume();
+        await playbackCtx.audioWorklet.addModule(apiUrl("/static/audio-worklet.js?v=7"));
+        playbackNode = new AudioWorkletNode(playbackCtx, "playback-processor", {
+          processorOptions: { srcRate: WIRE_RATE },
+        });
+        playbackNode.port.postMessage({ gain: Number(volSlider.value) / 100, muted: spkMuted });
+
+        if (useAudioElementSink && typeof playbackCtx.createMediaStreamDestination === "function") {
+          const dest = playbackCtx.createMediaStreamDestination();
+          playbackNode.connect(dest);
+          sinkAudio.srcObject = dest.stream;
+          await sinkAudio.play().catch(() => {});
+        } else {
+          playbackNode.connect(playbackCtx.destination);
+        }
+
+        connectWebSocket();
+      } catch (err) {
+        logStatus(`启动失败：${err.message || err}`);
+        setBadge("启动失败", "err");
+        cleanupCall();
+      }
+    }
+
+    function connectWebSocket() {
+      if (userHungUp) return;
+      const token = getToken();
+      const mode = modeSelect.value;
+      const url = wsUrl(`/ws?token=${encodeURIComponent(token)}&mode=${encodeURIComponent(mode)}`);
+      const sock = new WebSocket(url);
+      sock.binaryType = "arraybuffer";
+      ws = sock;
+
+      sock.onopen = async () => {
+        if (userHungUp || ws !== sock) {
+          try { sock.close(); } catch (_) {}
+          return;
+        }
+        isConnecting = false;
+        isConnected = true;
+        reconnectAttempt = 0;
+        callBtn.textContent = "断开音频连接";
+        callBtn.classList.add("active");
+        setBadge(mode === "loopback" ? "回环测试中" : "通道已连接", "live");
+        setupMediaSession(true);
+
+        if (playbackNode) {
+          playbackNode.port.postMessage({ clear: true, gain: Number(volSlider.value) / 100, muted: spkMuted });
+        }
+        if (captureCtx && captureCtx.state === "suspended") captureCtx.resume().catch(() => {});
+        if (playbackCtx && playbackCtx.state === "suspended") playbackCtx.resume().catch(() => {});
+        if (useAudioElementSink && sinkAudio.srcObject && sinkAudio.paused) sinkAudio.play().catch(() => {});
+
+        // Sync saved gate mode & wake words immediately
+        pushGateConfig();
+
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping", t: Date.now() }));
+          }
+        }, 5000);
+
+        if (!triggeredFolaForThisCall && mode === "auto" && autoLaunchFola) {
+          triggeredFolaForThisCall = true;
+          await triggerFolaVoice(true);
+        }
+      };
+
+      sock.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          if (playbackNode) {
+            if (ev.data.byteLength === 0) playbackNode.port.postMessage({ clear: true });
+            else playbackNode.port.postMessage(ev.data, [ev.data]);
+          }
+          return;
+        }
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "ready") {
+            logStatus(`已连接！输入→${msg.playback_device}，监听←${msg.capture_device}`);
+          } else if (msg.type === "gate" && msg.gate) {
+            renderGate(msg.gate);
+          } else if (msg.type === "levels") {
+            upMeter.style.width = `${Math.min(100, Math.round((msg.uplink || 0) * 100))}%`;
+            downMeter.style.width = `${Math.min(100, Math.round((msg.downlink || 0) * 100))}%`;
+            if (msg.gate) renderGate(msg.gate);
+            if (msg.agent_status) {
+              agentStateText.textContent = msg.live_ready ? "Fola 已上线" : msg.agent_status;
+            }
+            if (msg.quota_warning) {
+              logStatus(`⚠️ ${msg.quota_warning}`);
+            } else if (msg.live_ready && statusText.textContent.includes("正在拉起")) {
+              logStatus("✅ Fola 已上线！按住大按钮说话，或说 “Hey Google / 嗨谷歌” 唤醒。");
+            }
+          } else if (msg.type === "pong" && msg.t) {
+            rttText.textContent = `延迟 ${Date.now() - msg.t} ms`;
+          } else if (msg.type === "error") {
+            logStatus(`错误：${msg.message}`);
+            setBadge("音频错误", "err");
+          }
+        } catch (_) {}
+      };
+
+      sock.onclose = (ev) => {
+        if (ws !== sock) return;
+        ws = null;
+        if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+
+        if (!userHungUp && ev.code !== 4000 && ev.code !== 4401 && ev.code !== 4404) {
+          isConnected = false;
+          isConnecting = true;
+          reconnectAttempt += 1;
+          const delayMs = Math.min(4000, 600 * reconnectAttempt);
+          setBadge(`重连中(${reconnectAttempt})`, "wake");
+          logStatus(`网络短暂抖动（关闭码 ${ev.code}），${(delayMs / 1000).toFixed(1)} 秒后自动无缝重连...`);
+          reconnectTimer = setTimeout(() => {
+            if (!userHungUp) connectWebSocket();
+          }, delayMs);
+          return;
+        }
+        cleanupCall();
+      };
+
+      sock.onerror = () => {
+        if (!userHungUp) logStatus("连接出现抖动，等待自动重连...");
+      };
+    }
+
+    function cleanupCall() {
+      userHungUp = true;
+      isConnected = false;
+      isConnecting = false;
+      pttPointerDown = false;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+      if (ws) {
+        try { ws.onclose = null; ws.close(); } catch (_) {}
+        ws = null;
+      }
+      if (captureNode) { try { captureNode.disconnect(); } catch (_) {} captureNode = null; }
+      if (playbackNode) { try { playbackNode.disconnect(); } catch (_) {} playbackNode = null; }
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
+      }
+      if (sinkAudio.srcObject) sinkAudio.srcObject = null;
+      if (captureCtx) { try { captureCtx.close(); } catch (_) {} captureCtx = null; }
+      if (playbackCtx) { try { playbackCtx.close(); } catch (_) {} playbackCtx = null; }
+      setupMediaSession(false);
+      releaseWakeLock();
+
+      upMeter.style.width = "0%";
+      downMeter.style.width = "0%";
+      rttText.textContent = "延迟 --";
+      callBtn.textContent = "连接音频并进入待机";
+      callBtn.classList.remove("active");
+      pttPad.classList.remove("open");
+      setBadge("未连接", "");
+    }
+
+    // Hold-to-Talk PTT pointer handlers (prevents Android long-press menu)
+    pttPad.addEventListener("contextmenu", (e) => e.preventDefault());
+    const pttDown = (e) => {
+      e.preventDefault();
+      if (!isConnected) {
+        logStatus("请先点上方「连接音频并进入待机」");
+        return;
+      }
+      if (pttPointerDown) return;
+      pttPointerDown = true;
+      // Half-duplex speaker mute while holding PTT so phone speaker never outputs audio while you talk
+      if (playbackNode && !spkMuted) playbackNode.port.postMessage({ muted: true, clear: true });
+      if (navigator.vibrate) navigator.vibrate(20);
+      sendPtt(true, "屏幕对讲键");
+    };
+    const pttUp = (e) => {
+      if (!pttPointerDown) return;
+      e.preventDefault();
+      pttPointerDown = false;
+      if (playbackNode) playbackNode.port.postMessage({ muted: spkMuted });
+      sendPtt(false, "屏幕对讲键");
+    };
+    pttPad.addEventListener("pointerdown", pttDown);
+    window.addEventListener("pointerup", pttUp);
+    window.addEventListener("pointercancel", pttUp);
+
+    callBtn.addEventListener("click", () => {
+      if (isConnected || isConnecting) {
+        cleanupCall();
+        logStatus("已断开音频连接。");
+      } else {
+        startCall();
+      }
+    });
+
+    sleepNowBtn.addEventListener("click", () => pushGateConfig({ sleep_now: true }));
+    toggleWakeManualBtn.addEventListener("click", () => sendToggleWake("手动切换"));
+    saveGateBtn.addEventListener("click", () => {
+      pushGateConfig();
+      logStatus("已保存门控模式与唤醒词配置。");
+    });
+    gateModeSelect.addEventListener("change", () => pushGateConfig());
+
+    muteSpkBtn.addEventListener("click", () => {
+      spkMuted = !spkMuted;
+      muteSpkBtn.textContent = spkMuted ? "耳机声音：已静音" : "耳机声音：开";
+      muteSpkBtn.classList.toggle("warn", spkMuted);
+      if (playbackNode) playbackNode.port.postMessage({ muted: spkMuted });
+    });
+
+    volSlider.addEventListener("input", () => {
+      volVal.textContent = `${volSlider.value}%`;
+      if (playbackNode) playbackNode.port.postMessage({ gain: Number(volSlider.value) / 100 });
+    });
+
+    restartFolaBtn.addEventListener("click", () => triggerFolaVoice(true, { force_restart: true, continue_last: true }));
+    stopFolaBtn.addEventListener("click", () => triggerFolaVoice(false));
+    testToneBtn.addEventListener("click", sendTestTone);
+
+    autoLaunchToggle.addEventListener("click", () => {
+      autoLaunchFola = !autoLaunchFola;
+      autoLaunchToggle.textContent = autoLaunchFola ? "连线自动拉起：开" : "连线自动拉起：关";
+      autoLaunchToggle.classList.toggle("on", autoLaunchFola);
+    });
+
+    audioRouteModeBtn.addEventListener("click", () => {
+      useAudioElementSink = !useAudioElementSink;
+      audioRouteModeBtn.textContent = useAudioElementSink ? "蓝牙兼容播放：开" : "蓝牙兼容播放：关";
+      audioRouteModeBtn.classList.toggle("on", useAudioElementSink);
+      logStatus("已切换蓝牙播放模式，下次重新连接生效。");
+    });
+
+    $("routeVirtualBtn").addEventListener("click", () => setMacSystemOutput("BlackHole 16ch"));
+    $("routeSpeakerBtn").addEventListener("click", () => setMacSystemOutput("MacBook Air扬声器"));
+    $("refreshDevBtn").addEventListener("click", refreshDevices);
+    $("saveTokenBtn").addEventListener("click", () => {
+      localStorage.setItem("fola_bridge_token", tokenInput.value.trim());
+      logStatus("令牌已保存，正在检测 Mac 状态...");
+      refreshDevices();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && (isConnected || isConnecting)) {
+        acquireWakeLock();
+        if (captureCtx && captureCtx.state === "suspended") captureCtx.resume().catch(() => {});
+        if (playbackCtx && playbackCtx.state === "suspended") playbackCtx.resume().catch(() => {});
+        if (useAudioElementSink && sinkAudio.srcObject && sinkAudio.paused) sinkAudio.play().catch(() => {});
+      }
+    });
+
+    initToken();
+    refreshDevices();
+  </script>
+</body>
+</html>

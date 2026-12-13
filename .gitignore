@@ -1,0 +1,30 @@
+# Secrets, tokens & generated configs
+.bridge_token
+.env
+.env.*
+.local-tls/
+*.pem
+*.key
+*.jks
+*.keystore
+sfa/fola-sfa.json
+sfa/*.json
+
+# Downloaded binaries & toolchains
+sfa/bin/
+sfa/*.apk
+sfa/*.tar.gz
+android-app/build/
+android-app/libs/*.jar
+android-app/toolchain/
+android-app/*.apk
+android-app/signing.jks
+
+# Python & OS artifacts
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+*.pid
+output/
+.DS_Store

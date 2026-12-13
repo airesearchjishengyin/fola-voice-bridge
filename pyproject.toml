@@ -1,0 +1,13 @@
+[project]
+name = "fola-voice-bridge"
+version = "0.1.0"
+description = "Bidirectional low-latency audio bridge between macOS Antigravity Voice Mode (Fola) and mobile Bluetooth headset"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sounddevice>=0.5.1",
+    "numpy>=2.0.0",
+    "faster-whisper>=1.2.1",
+    "pyyaml>=6.0.0",
+]
