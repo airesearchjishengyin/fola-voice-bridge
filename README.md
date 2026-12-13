@@ -1,80 +1,145 @@
+<div align="center">
+
+<img src="docs/assets/icon.png" width="118" height="118" alt="Fola Voice Bridge Icon" />
+
 # Fola Voice Bridge
 
-将运行在家里 macOS 上的 **Google Antigravity 实时语音模式（Fola / Gemini Live）** 桥接到手机与蓝牙耳机，支持出门在外 **4G/5G 移动网络低延迟直连（实测 IPv6 P2P 约 30ms）**、**Mac 零串音进程级音频隔离**、**按住说话（PTT）与口袋离线语音唤醒**，以及 **免 Root 安卓单 VPN（海外代理 + 内嵌 Tailscale）共存**。
+**将家里 Mac 上的 Google Antigravity 实时语音模式（Fola / Gemini Live）装进蓝牙耳机**  
+出门 5G 直连 **31 ms** · Mac 进程级 **0% 串音** · 免 Root 安卓单 VPN 共存 · 原生液态极光 UI
 
-> **背景**：Antigravity 官方 Voice Mode（Fola）目前仅限本地会话，暂未在 Remote Control 网页端或手机端开放。本项目不修改官方客户端二进制，仅基于官方 CLI（`agy`）的 `ANTIGRAVITY_MIC` 协议与 Tailscale 私有网络构建完整端到端方案。
+<p>
+  <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Version-v0.6.1-818cf8?style=flat-square" alt="Version v0.6.1" />
+  <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
+  <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
+  <img src="https://img.shields.io/badge/5G%20IPv6%20P2P-31ms-22d3ee?style=flat-square" alt="31ms IPv6 P2P" />
+  <img src="https://img.shields.io/badge/sing--box-SFA%201.14%2B-6366f1?style=flat-square" alt="sing-box 1.14+" />
+</p>
 
----
+<p>
+  <b>简体中文</b> &nbsp;|&nbsp; <a href="README_EN.md">English</a>
+</p>
 
-## 整体架构
+<p>
+  <a href="#-架构总览">架构总览</a> &nbsp;·&nbsp;
+  <a href="#-5g-实测延迟对比">实测延迟</a> &nbsp;·&nbsp;
+  <a href="#-liquid-aurora-原生安卓界面">界面预览</a> &nbsp;·&nbsp;
+  <a href="#-核心工程亮点">工程亮点</a> &nbsp;·&nbsp;
+  <a href="#-快速开始">快速开始</a> &nbsp;·&nbsp;
+  <a href="sfa/README.md">单 VPN 低延迟指南</a>
+</p>
 
-```text
-[蓝牙耳机 / 手机麦与扬声器]
-        │  16kHz 60ms 上行 + 24kHz 下行 + 硬件 AEC/NS + 待机静默抑制
-        ▼
-[Android 原生客户端 Fola 语音 (或 Web 端)]
-        │  WSS (https://<your-mac>.<your-tailnet>.ts.net/voice)
-        ▼
-[免 Root 单 VPN：sing-box for Android (SFA v1.14+)]
-  ├── 海外流量 ──────────────► 代理订阅节点（Clash / V2Ray / sing-box）
-  ├── 国内流量 ──────────────► 直连（geosite-cn / geoip-cn）
-  └── Tailnet 流量 (ts-ep) ──► WireGuard IPv6/IPv4 P2P 直连（~30ms，无直连时自动回落 Funnel）
-        │
-        ▼
-[家里 Mac：Tailscale Serve / Funnel] ──► http://127.0.0.1:8765
-        │
-        ▼
-[Fola Voice Bridge (FastAPI + uvicorn)]
-  ├── 门控引擎 GateController（PTT 按住说话 / 离线 faster-whisper 唤醒 / 15s 自动休眠）
-  └── AgyDirectAudioHub (127.0.0.1:24715, JETSKI-AUDIO/1)
-        │  独立进程级 TCP 音频流，完全不占用 macOS 系统声卡
-        ▼
-[官方 Antigravity CLI (`agy` /voice live)]
-```
+<br />
 
----
+<img src="docs/assets/hero-banner.svg" width="100%" alt="Fola Voice Bridge Hero Banner" />
 
-## 核心特性与工程亮点
-
-1. **进程级独立音频通道，Mac 100% 零串音**
-   - 通过官方 `agy` 的 `ANTIGRAVITY_MIC` 环境变量连接本地 [direct_audio_hub.py](direct_audio_hub.py)（实现 `JETSKI-AUDIO/1` 帧协议：16kHz 单声道上行麦克风流 + 24kHz 帧化下行扬声器流与 `'C'` 打断清空指令）。
-   - **完全不需要 BlackHole 或切换 macOS 系统默认输入输出设备**——Mac 上正常看视频、开会与手机 Fola 通话彻底隔离。
-2. **仅作用于 Fola 的静默门控（不影响微信/电话）**
-   - 默认处于 **闭麦待机**（向 Fola 输出静音帧，手机端待机静默抑制 0 KB/s 上传）。
-   - **按住说话（PTT）**：手机大对讲键、蓝牙耳机播放/暂停键（`MediaSession`）随按随说。
-   - **口袋离线语音唤醒**（[wake_engine.py](wake_engine.py)）：Mac 本地离线 `faster-whisper-base` 检测 `Hey Google / 嗨谷歌` 等唤醒词，带 `repetition_penalty` 防幻觉循环；唤醒响「叮咚」，静默 15 秒或说「闭麦」响「嘟咚」回到待机。
-3. **跨网稳定性与抗延迟优化**
-   - 解决 Tailscale Funnel 转发 WebSocket 时因 RFC6455 协议级 PING/PONG 触发周期性断连的问题：双端禁用协议层 Ping（见 [run_server.py](run_server.py)），改用应用层 JSON 心跳 + 25s 接收看门狗与自动重连。
-   - 手机端直接采集 16kHz / 60ms 帧（零重采样开销），配合硬件 `AcousticEchoCanceler` / `NoiseSuppressor` 与 Android 12+ `setCommunicationDevice` 蓝牙耳机热切换。
-4. **免 Root 安卓单 VPN 共存 + IPv6 30ms 直连**
-   - 解决 Android 只能同时开一个 `VpnService`（日常海外代理与 Tailscale 冲突）的痛点：提供 [sfa/generate_sfa_config.py](sfa/generate_sfa_config.py)，一键将任意 Clash/V2Ray/sing-box 订阅与 **sing-box 1.14+ 原生 `tailscale` Endpoint** 融合为单份 SFA 配置。
-   - 配合家庭路由器开启 IPv6，手机 5G（原生公网 IPv6）与家里宽带可绕过双方 IPv4 CGNAT 直接建立国内 IPv6 P2P 隧道（实测从海外中继 ~388–1000ms 降至约 **31ms**）。
+</div>
 
 ---
 
-## 目录结构
-
-| 路径 | 说明 |
-| --- | --- |
-| [server.py](server.py) / [run_server.py](run_server.py) | FastAPI + WebSocket 语音桥接服务端与无头 `agy` 生命周期管理 |
-| [direct_audio_hub.py](direct_audio_hub.py) | `ANTIGRAVITY_MIC` (`JETSKI-AUDIO/1`) 进程级独立双向音频 Hub |
-| [wake_engine.py](wake_engine.py) | 基于本机离线 `faster-whisper` 的低误触发唤醒词识别器 |
-| [static/](static/) | 零依赖 Web 端回退页面（`AudioWorklet` + 语音唤醒） |
-| [android-app/](android-app/) | 原生 Java 安卓客户端（零 Gradle 依赖，单脚本编译 APK） |
-| [sfa/](sfa/) | sing-box for Android (SFA v1.14+) 单 VPN 融合配置生成器与指南 |
-| [tests/](tests/) | `AgyDirectAudioHub` 协议单元测试 |
+> [!NOTE]
+> **项目背景**：Google Antigravity 官方实时语音模式（**Fola**）目前仅限本地电脑会话，暂未在 Remote Control 网页端或手机端开放。本项目不修改任何官方二进制，仅基于官方 CLI（`agy`）的 `ANTIGRAVITY_MIC` 协议与 Tailscale 私有网络，打通从家里 Mac 到随身蓝牙耳机的完整低延迟双向语音链路。
 
 ---
 
-## 快速开始
+## ✨ 为什么选择 Fola Voice Bridge
 
-### 1. 前置条件（Mac 端）
+| 维度 | 传统虚拟声卡 + 公网中继方案 | **Fola Voice Bridge (v0.6.1)** |
+| :--- | :--- | :--- |
+| **Mac 声音隔离** | 劫持系统声卡（BlackHole），电脑看视频会串音到耳机 | **官方 `ANTIGRAVITY_MIC` 进程级独立通道，0% 串音** |
+| **出门 5G 延迟** | 绕海外中继节点（~388–1044 ms），回复明显慢半拍 | **单 VPN 内嵌 Tailscale + 家用 IPv6 直连 P2P，实测 31 ms** |
+| **安卓双 VPN 冲突** | 海外代理与 Tailscale 抢唯一 `VpnService`，需频繁切换或 Root | **免 Root `sing-box` (SFA 1.14+) 单 VPN 三路分流共存** |
+| **交互与隐私** | 一直开麦易误触发，或需要数据线/ADB 监听 | **纯无线原生 App · 液态光球按住说话 + 离线 Whisper 口袋唤醒** |
+| **跨网稳定性** | Tailscale Funnel 下 WebSocket 周期性 42s/120s 断连 | **双端禁用协议 Ping + 应用层看门狗 + 断线无缝重连** |
 
-- macOS 13+，已安装并登录官方 **Antigravity CLI (`agy`)**（先在终端手动运行一次 `agy` 完成首次条款确认）。
-- Python 3.11+（推荐使用 `uv` 或 `venv`）。
-- 已安装并登录 [Tailscale](https://tailscale.com/)。
+---
 
-### 2. 安装并启动 Mac 音频桥服务端
+## 🏗 架构总览
+
+<div align="center">
+  <img src="docs/assets/architecture.svg" width="100%" alt="Fola Voice Bridge End-to-End Architecture" />
+</div>
+
+---
+
+## ⚡ 5G 实测延迟对比
+
+在真实中国移动 5G 蜂窝网络 ↔ 家里中国电信宽带（光猫 + 二级路由器）环境下实测：
+
+<div align="center">
+  <img src="docs/assets/latency-comparison.svg" width="100%" alt="5G Cellular RTT Benchmark" />
+</div>
+
+> [!TIP]
+> **0 元解锁 31ms 秘诀**：国内手机 5G 默认自带公网 IPv6，只要在家里路由器后台开启 IPv6（无需改光猫桥接、无需公网 IPv4），手机 5G 与家里 Mac 即可彻底绕开双侧运营商 IPv4 CGNAT，直接建立国内 IPv6 WireGuard P2P 隧道。详细步骤见 [sfa/README.md](sfa/README.md)。
+
+---
+
+## 🎨 Liquid Aurora 原生安卓界面
+
+`v0.6.1` 全新升级 **液态极光球（Liquid Aurora）** 硬件加速流体界面与 **声场光环核心（Acoustic Halo Core）** 自适应桌面图标，零 WebView、零 Gradle 重依赖、支持 120Hz 高刷：
+
+<div align="center">
+  <img src="docs/assets/ui-showcase.svg" width="100%" alt="Liquid Aurora Android UI Showcase" />
+</div>
+
+- **盲操流体光球**：未连接时轻点光球直连；已连接时长按光球说话、松手闭麦，流体形态与波纹直接跟随你的实时麦音量与 Fola 下行声波。
+- **极简留白 + 滑出抽屉**：主屏只保留状态胶囊、液态光球与底部双胶囊；「开启全新对话 / 重启续聊 / 立刻闭麦 / 扬声器静音 / 测试出声 / 设置」全部收进右上角 `···` 毛玻璃抽屉。
+- **蓝牙耳机深度适配**：Android 12+ `setCommunicationDevice` 蓝牙热切换 + 硬件 `AcousticEchoCanceler` / `NoiseSuppressor` + `MediaSession` 耳机播放/暂停键一键开闭麦。
+
+---
+
+## 🔬 核心工程亮点
+
+<details>
+<summary><b>1. 进程级音频隔离：如何用 <code>ANTIGRAVITY_MIC</code> 彻底摆脱 BlackHole 串音？</b></summary>
+
+当以 `SSH_CONNECTION` + `ANTIGRAVITY_MIC=127.0.0.1:24715` 启动官方 `agy` 时，它会主动向本地 [direct_audio_hub.py](direct_audio_hub.py) 建立两条独立 TCP 音频连接：
+- **MIC 连接**：持续读取 16kHz 单声道 Int16 原始 PCM 流；
+- **SPEAKER 连接**：握手 `JETSKI-AUDIO/1 speaker rate=24000`，随后按 `<BI`（5 字节头）帧协议推送 `'A'`（24kHz PCM 语音帧）与 `'C'`（打断清空缓冲指令）。
+
+全程完全不触碰 macOS 系统默认输入输出设备，Mac 正常播放 B 站/YouTube/会议音频与手机 Fola 通话 100% 物理隔离。
+
+</details>
+
+<details>
+<summary><b>2. 为什么跨 Tailscale Funnel 会精准在第 42s / 120s 掉线？如何根治？</b></summary>
+
+排查发现 Tailscale Funnel 的反向代理对 WebSocket RFC6455 协议级 `PING/PONG` 控制帧存在转发限制：
+- OkHttp 默认 `pingInterval(20s)` 会导致每 ~42s 断连；
+- Uvicorn 默认 `--ws-ping-interval 60 --ws-ping-timeout 60` 会精准在第 120.004s 主动踢掉连接。
+
+解决方式见 [run_server.py](run_server.py) 与 [VoiceService.java](android-app/src/com/fola/bridge/VoiceService.java)：双端彻底禁用协议层 Ping（`ws_ping_interval=None, ws_ping_timeout=None, ws_per_message_deflate=False`），统一使用应用层 JSON 心跳与 25s 接收看门狗，实测长连接稳如磐石。
+
+</details>
+
+<details>
+<summary><b>3. 免 Root 安卓单 VPN：为什么 <code>ts-ep</code> 配 <code>detour: proxy</code> 既能国内登录又能直连 P2P？</b></summary>
+
+在 `sing-box 1.14+` 中，原生 `tailscale` Endpoint 的 `detour` 字段**仅作用于控制面（`controlplane.tailscale.com`）的 HTTPS 登录与密钥交换**，而 WireGuard / STUN 的 UDP 套接字依然直接绑定手机物理网卡。
+
+配合 [sfa/generate_sfa_config.py](sfa/generate_sfa_config.py) 生成的 `http_clients` + `ts-dns (preferred_by)` 规则，安卓单 VPN 得以同时承载海外代理、国内直连与 31ms 家用 IPv6 P2P。
+
+</details>
+
+<details>
+<summary><b>4. 口袋离线唤醒与防幻觉循环（<code>faster-whisper</code>）</b></summary>
+
+手机在待机状态下启用客户端能量门控（静默时上传 0 KB/s），检测到人声后携带 240ms 预录与 840ms 尾音发给 Mac 端 [wake_engine.py](wake_engine.py)。引擎使用本机离线 `faster-whisper-base` 识别唤醒词（默认 `Hey Google / 嗨谷歌`），启用 `repetition_penalty=1.25`、`no_repeat_ngram_size=3` 与退化重复正则过滤，杜绝空白噪声下的文字循环幻觉。
+
+</details>
+
+---
+
+## 🚀 快速开始
+
+### 第一步：前置条件（Mac 端）
+
+- macOS 13+，已安装并登录官方 **Antigravity CLI (`agy`)**（首次请先在终端手动运行一次 `agy` 完成条款确认）
+- Python 3.11+
+- 已安装并登录 [Tailscale](https://tailscale.com/)
+
+### 第二步：启动 Mac 音频桥服务
 
 ```bash
 git clone https://github.com/airesearchjishengyin/fola-voice-bridge.git
@@ -85,37 +150,52 @@ python3 -m venv .venv
 ./start.sh
 ```
 
-首次启动会在项目根目录自动生成权限为 `0600` 的访问令牌文件 `.bridge_token`（**切勿泄露或提交到 Git**）。
+> [!IMPORTANT]
+> 首次启动会自动生成权限为 `0600` 的 `.bridge_token` 鉴权令牌文件。**切勿将其泄露或提交到公开仓库。**
 
-### 3. 通过 Tailscale Serve / Funnel 暴露 `/voice`
+### 第三步：通过 Tailscale Serve / Funnel 暴露 `/voice`
 
 ```bash
 tailscale serve --bg --set-path /voice http://127.0.0.1:8765
-# 如需在未开 Tailscale 客户端时也能从公网访问，再开启 Funnel：
+# 如需在未开 Tailscale 客户端时也能从公网无缝回落，再开启 Funnel：
 tailscale funnel --bg --set-path /voice http://127.0.0.1:8765
-```
 
-查看分配给你的 HTTPS 地址（形如 `https://<your-mac>.<your-tailnet>.ts.net/voice`）：
-
-```bash
+# 查看你的专属 HTTPS 地址：
 tailscale serve status
 ```
 
-### 4. 连接手机端（任选一种）
+### 第四步：安装手机客户端
 
-- **方式 A（推荐）：原生安卓 App**
-  - 按 [android-app/README.md](android-app/README.md) 编译并安装 `fola-voice.apk`；
-  - 打开 App → 设置 → 填入你的 `https://<your-mac>.<your-tailnet>.ts.net/voice` 与 `.bridge_token` 内容即可使用。
-- **方式 B：手机浏览器直开**
-  - 直接访问 `https://<your-mac>.<your-tailnet>.ts.net/voice/` 并填入访问令牌。
+- **推荐：原生安卓 App（v0.6.1）**  
+  按 [android-app/README.md](android-app/README.md) 使用 `./build.sh` 单脚本编译安装，打开 App 点击右上角 `···` → `连接与唤醒词设置`，填入你的 `https://<your-mac>.<your-tailnet>.ts.net/voice` 与 `.bridge_token`。
+- **轻量备选：手机浏览器直开**  
+  直接访问 `https://<your-mac>.<your-tailnet>.ts.net/voice/` 并输入访问令牌。
 
-### 5. （强烈推荐）出门 5G 低延迟优化：SFA 单 VPN + 家里路由器开 IPv6
+### 第五步：（推荐）出门 5G 压到 31ms：SFA 单 VPN + 路由器 IPv6
 
-如果你的安卓手机日常需要开代理访问海外网络，同时又想在 4G/5G 下以 ~30ms 延迟直连家里 Mac，请查看完整指南：[sfa/README.md](sfa/README.md)。
+完整一键配置脚本与路由器 IPv6 指南见 👉 **[sfa/README.md](sfa/README.md)**。
 
 ---
 
-## 运行单元测试
+## 📁 目录结构
+
+```text
+fola-voice-bridge/
+├── server.py                  # FastAPI + WebSocket 音频桥与无头 agy 生命周期管理
+├── run_server.py              # 禁用协议级 WS Ping 的生产启动入口
+├── direct_audio_hub.py        # ANTIGRAVITY_MIC (JETSKI-AUDIO/1) 进程级独立音频 Hub
+├── wake_engine.py             # 本机离线 faster-whisper 低误触发唤醒词识别器
+├── start.sh / stop.sh         # 服务启停脚本
+├── static/                    # 零依赖 Web 端回退页面（AudioWorklet）
+├── android-app/               # 原生 Java 安卓客户端（v0.6.1 Liquid Aurora + 自适应图标）
+├── sfa/                       # sing-box (SFA v1.14+) 单 VPN 融合配置生成器与指南
+├── docs/assets/               # 图标与架构/延迟/界面视觉素材
+└── tests/                     # AgyDirectAudioHub 协议单元测试
+```
+
+---
+
+## 🧪 运行单元测试
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -123,7 +203,15 @@ tailscale serve status
 
 ---
 
-## 免责声明与许可证
+## 📜 变更日志
 
-- 本项目仅作为个人音频路由与开发辅助工具，需配合你本人已合法授权登录的 Antigravity CLI 与 Tailscale 账号使用。
-- 仓库采用 [MIT License](LICENSE) 开源。
+- **v0.6.1** — 新增 **Acoustic Halo Core** 全密度安卓自适应桌面图标，重构中英文 GitHub 主页与视觉架构图
+- **v0.6.0** — 安卓客户端全新升级 **Liquid Aurora（液态极光球）** 原生硬件加速流体 UI 与毛玻璃滑出抽屉
+- **v0.5.0** — 新增 `sing-box` (SFA 1.14+) 单 VPN 融合配置生成器，实测 5G + 家用 IPv6 P2P 延迟降至 31ms；重构 16kHz/60ms 上行与抗 Funnel 断连机制
+
+---
+
+## 📄 开源协议与免责声明
+
+- 本项目仅供个人学习、音频路由与开发辅助使用，请配合你本人合法授权登录的 Antigravity CLI 与 Tailscale 账号运行。
+- 采用 [MIT License](LICENSE) 开源。如果这个项目帮到了你，欢迎点个 ⭐ **Star**！
