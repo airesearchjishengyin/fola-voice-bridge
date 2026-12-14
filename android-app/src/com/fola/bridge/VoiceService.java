@@ -5,7 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
@@ -25,6 +28,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Log;
 import android.view.KeyEvent;
 
@@ -94,6 +101,15 @@ public class VoiceService extends Service {
     private volatile boolean reconnectScheduled = false;
     private volatile boolean aecActive = false;
     private Runnable pendingReconnect;
+
+    // Screen-off fallback volume long-press detector (works even without Accessibility)
+    private BroadcastReceiver volumeReceiver;
+    private long volBurstStartMs = 0L;
+    private int volBurstCount = 0;
+    private int volBurstStream = -1;
+    private int volRestoreLevel = -1;
+    private long ignoringVolumeRestoreUntil = 0L;
+    private long lastScreenOffWakeMs = 0L;
 
     private Thread captureThread;
     private Thread playbackThread;
@@ -226,6 +242,7 @@ public class VoiceService extends Service {
             setupAudioRouting();
             setupAudioHardware();
             setupMediaSession();
+            registerScreenOffVolumeReceiver();
 
             captureThread = new Thread(this::captureLoop, "fola-mic");
             captureThread.setPriority(Thread.MAX_PRIORITY);
@@ -768,6 +785,125 @@ public class VoiceService extends Service {
         }
     }
 
+    public void vibrateFeedback(boolean opening) {
+        try {
+            Vibrator vib = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = getSystemService(VibratorManager.class);
+                if (vm != null) vib = vm.getDefaultVibrator();
+            } else {
+                vib = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            }
+            if (vib == null || !vib.hasVibrator()) return;
+            if (opening) {
+                vib.vibrate(VibrationEffect.createOneShot(55L, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vib.vibrate(VibrationEffect.createWaveform(new long[]{0L, 35L, 65L, 35L}, -1));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Called when the configured volume key is held >= 420ms (from AccessibilityService or foreground Activity).
+     * Returns true if hold-to-talk (PTT) was engaged so caller should call onVolumeKeyLongPressEnd() on key up.
+     */
+    public boolean onVolumeKeyLongPressStart(String source) {
+        if (!connected) return false;
+        SharedPreferences prefs = getSharedPreferences("fola", MODE_PRIVATE);
+        boolean wakeMode = prefs.getBoolean("wake", true);
+        if (wakeMode) {
+            boolean currentlyAwake = "wake_active".equals(gateState);
+            vibrateFeedback(!currentlyAwake);
+            toggleWake(source);
+            return false;
+        } else {
+            vibrateFeedback(true);
+            ptt(true);
+            return true;
+        }
+    }
+
+    public void onVolumeKeyLongPressEnd() {
+        if (held) {
+            vibrateFeedback(false);
+            ptt(false);
+        }
+    }
+
+    private void registerScreenOffVolumeReceiver() {
+        volumeReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!running || !connected || intent == null) return;
+                SharedPreferences prefs = getSharedPreferences("fola", MODE_PRIVATE);
+                if (!prefs.getBoolean("vol_key_wake", true)) return;
+
+                long now = SystemClock.uptimeMillis();
+                if (now < ignoringVolumeRestoreUntil) return;
+                if (now - VolumeKeyAccessibilityService.lastConsumedKeyMs < 850L) return;
+
+                PowerManager pm = getSystemService(PowerManager.class);
+                if (pm != null && pm.isInteractive()) {
+                    // Only act as fallback when screen is OFF; screen-on uses Activity/Accessibility cleanly
+                    volBurstCount = 0;
+                    return;
+                }
+
+                int stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
+                int newVol = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
+                int oldVol = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
+                if (stream < 0 || newVol < 0 || oldVol < 0) return;
+
+                String which = prefs.getString("vol_key_which", "down");
+                boolean wantDown = !"up".equals(which);
+                int maxVol = audioManager != null ? audioManager.getStreamMaxVolume(stream) : 15;
+                boolean matchDir = wantDown
+                        ? (newVol < oldVol || (newVol == 0 && oldVol == 0))
+                        : (newVol > oldVol || (newVol == maxVol && oldVol == maxVol));
+                if (!matchDir) {
+                    volBurstCount = 0;
+                    return;
+                }
+
+                if (now - volBurstStartMs > 750L || stream != volBurstStream) {
+                    volBurstStartMs = now;
+                    volBurstCount = 1;
+                    volBurstStream = stream;
+                    volRestoreLevel = oldVol;
+                } else {
+                    volBurstCount++;
+                }
+
+                if (volBurstCount >= 3 && now - lastScreenOffWakeMs > 1200L) {
+                    volBurstCount = 0;
+                    lastScreenOffWakeMs = now;
+                    if (audioManager != null && volRestoreLevel >= 0) {
+                        ignoringVolumeRestoreUntil = now + 500L;
+                        try {
+                            audioManager.setStreamVolume(stream, volRestoreLevel, 0);
+                        } catch (Exception ignored) {}
+                    }
+                    if (prefs.getBoolean("wake", true)) {
+                        boolean currentlyAwake = "wake_active".equals(gateState);
+                        vibrateFeedback(!currentlyAwake);
+                        toggleWake("息屏音量键");
+                        Log.i(TAG, "Screen-off volume burst triggered Fola wake toggle");
+                    }
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(volumeReceiver, filter);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "registerScreenOffVolumeReceiver warning", e);
+        }
+    }
+
     public void setSpeakerMuted(boolean muted) {
         speakerMuted = muted;
         if (muted) audioQueue.clear();
@@ -826,6 +962,10 @@ public class VoiceService extends Service {
         if (mediaSession != null) {
             try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
             mediaSession = null;
+        }
+        if (volumeReceiver != null) {
+            try { unregisterReceiver(volumeReceiver); } catch (Exception ignored) {}
+            volumeReceiver = null;
         }
         if (audioManager != null) {
             try {

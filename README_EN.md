@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Version-v0.6.3-818cf8?style=flat-square" alt="Version v0.6.3" />
+  <img src="https://img.shields.io/badge/Version-v0.7.0-818cf8?style=flat-square" alt="Version v0.7.0" />
   <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
   <img src="https://img.shields.io/badge/iOS-Safari%20PWA%20(Beta)-38bdf8?style=flat-square&logo=apple&logoColor=white" alt="iOS Safari PWA Beta" />

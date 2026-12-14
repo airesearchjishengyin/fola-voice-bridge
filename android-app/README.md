@@ -1,7 +1,7 @@
 <div align="center">
   <img src="../docs/assets/icon.png" width="84" height="84" alt="Fola 语音 Icon" />
   <h1>Fola 安卓原生客户端（<code>com.fola.bridge</code>）</h1>
-  <p>v0.6.1 · Liquid Aurora 液态极光球 UI · Acoustic Halo Core 自适应图标</p>
+  <p>v0.7.0 · Liquid Aurora 液态极光球 UI · 长按音量键息屏唤醒 · Acoustic Halo Core 自适应图标</p>
 </div>
 
 原生 Java 编写的轻量级安卓客户端（无 Gradle / 重依赖，仅依赖 `okhttp` + `okio`），通过 HTTPS/WSS 连接 Mac 端的 `fola-voice-bridge` 服务。**日常运行完全不依赖 USB 数据线、ADB 或 Root 权限。**
@@ -16,7 +16,7 @@
 - **16 kHz / 60 ms 上行 + 24 kHz 下行**：原生匹配 `ANTIGRAVITY_MIC` 协议，免服务端重采样；
 - **待机静默抑制**：开启语音唤醒但未说话时上传流量为 0 KB/s，检测到人声自动携带 240ms 预录缓存与 840ms 尾音发送给 Mac 离线识别；
 - **防回声与蓝牙热切换**：启用 `USAGE_VOICE_COMMUNICATION`、硬件 `AcousticEchoCanceler` / `NoiseSuppressor`，支持 Android 12+ `setCommunicationDevice` 蓝牙耳机热切换；
-- **多模态交互**：中央液态光球即超大盲操按住说话（PTT）热区，支持蓝牙耳机播放/暂停键（`MediaSession`）一键开闭麦与口袋离线唤醒词；
+- **多模态交互**：中央液态光球即超大盲操按住说话（PTT）热区，支持 **长按物理音量键（默认音量下键 0.42s）唤醒/闭麦（含息屏与跨应用支持，短按自动透传正常调音量）**、蓝牙耳机播放/暂停键（`MediaSession`）一键开闭麦与口袋离线唤醒词；
 - **零隐私泄露**：服务器地址与访问令牌仅保存在应用私有 `SharedPreferences`（禁用系统云备份 `allowBackup="false"`），APK 内不含任何密钥。
 
 ## 本地构建

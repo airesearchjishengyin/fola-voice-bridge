@@ -1,3 +1,4 @@
 <resources>
   <string name="app_name">Fola 语音</string>
+  <string name="volume_key_service_desc">仅在 Fola 语音连接期间监听长按音量键（默认音量下键）以唤醒或对讲，短按仍正常调节音量；绝不读取任何屏幕内容。</string>
 </resources>

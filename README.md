@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Version-v0.6.3-818cf8?style=flat-square" alt="Version v0.6.3" />
+  <img src="https://img.shields.io/badge/Version-v0.7.0-818cf8?style=flat-square" alt="Version v0.7.0" />
   <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
   <img src="https://img.shields.io/badge/iOS-Safari%20PWA%20(Beta)-38bdf8?style=flat-square&logo=apple&logoColor=white" alt="iOS Safari PWA Beta" />
@@ -218,6 +218,7 @@ fola-voice-bridge/
 
 ## 📜 变更日志
 
+- **v0.7.0** — 安卓客户端新增 **长按音量键唤醒 Fola（支持亮屏、跨应用与息屏三层机制）**：短按透传正常调音量、长按 0.42s 震动并唤醒/闭麦；内置息屏零权限音量步进检测 + 可选无障碍跨应用服务（绝不读取屏幕内容）
 - **v0.6.3** — Web 端全面升级为 **Liquid Aurora 全屏 iOS/全平台 PWA**（含声场光环 `apple-touch-icon`、`manifest.webmanifest`、直通式 `sw.js`、iOS Safari 同步手势 `AudioContext` 解锁与 25s 看门狗），补充 iPhone/iPad 使用与平台兼容矩阵
 - **v0.6.2** — 全量修复 P0/P1/P2 安全与门控缺陷（断网重连强制闭麦清缓冲、自由模式手动闭麦立即生效、废弃过期 ASR 识别、15s 静默周期检查、英文词边界防误唤醒、繁简归一、电平静默衰减、安卓重连串行化/后台停刷新/真实路由与 AEC 状态显示），新增 27 项自动化回归单测
 - **v0.6.1** — 新增 **Acoustic Halo Core** 全密度安卓自适应桌面图标，重构中英文 GitHub 主页与视觉架构图

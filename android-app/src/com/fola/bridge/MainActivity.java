@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +19,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -58,9 +60,25 @@ public class MainActivity extends Activity {
     private LinearLayout sheetPanel;
     private TextView sheetTelemetryText;
     private TextView sheetMuteSpkBtn;
+    private TextView sheetVolKeyBtn;
+    private TextView sheetVolPermBtn;
     private boolean sheetOpen = false;
     private boolean orbPressed = false;
     private long lastDownlinkActiveMs = 0L;
+
+    // Foreground zero-permission volume key long-press state
+    private boolean fgVolDown = false;
+    private boolean fgVolLongTriggered = false;
+    private boolean fgVolPttActive = false;
+    private int fgVolKeyCode = KeyEvent.KEYCODE_VOLUME_DOWN;
+    private final Runnable fgVolLongTask = () -> {
+        if (!fgVolDown) return;
+        VoiceService svc = VoiceService.instance;
+        if (svc == null || !svc.connected) return;
+        fgVolLongTriggered = true;
+        fgVolPttActive = svc.onVolumeKeyLongPressStart("音量键");
+        refreshUi();
+    };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -473,6 +491,28 @@ public class MainActivity extends Activity {
         });
         addSheetRow(sheetPanel, cfgBtn, batteryBtn);
 
+        // Row 5: Volume key long-press wake | Accessibility permission for cross-app/screen-off
+        sheetVolKeyBtn = makeSheetTile("长按音量下键：开", 0x1638BDF8, 0x3338BDF8, 0xFFBAE6FD);
+        sheetVolKeyBtn.setOnClickListener(v -> {
+            boolean enabled = prefs.getBoolean("vol_key_wake", true);
+            String which = prefs.getString("vol_key_which", "down");
+            if (!enabled) {
+                prefs.edit().putBoolean("vol_key_wake", true).putString("vol_key_which", "down").apply();
+            } else if ("down".equals(which)) {
+                prefs.edit().putBoolean("vol_key_wake", true).putString("vol_key_which", "up").apply();
+            } else {
+                prefs.edit().putBoolean("vol_key_wake", false).apply();
+            }
+            refreshUi();
+        });
+        sheetVolPermBtn = makeSheetTile("息屏/跨应用键权", 0x14FFFFFF, 0x20FFFFFF, 0xFFCBD5E1);
+        sheetVolPermBtn.setOnClickListener(v -> {
+            setSheetOpen(false);
+            Toast.makeText(this, "请在「已下载的应用」中开启「Fola 音量键长按唤醒」", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        });
+        addSheetRow(sheetPanel, sheetVolKeyBtn, sheetVolPermBtn);
+
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         slp.leftMargin = dp(10);
@@ -800,11 +840,19 @@ public class MainActivity extends Activity {
             visualEnergy = wakeOn ? up * 0.6f : 0f;
             stateTitleText.setText("闭麦待机");
             if (!VoiceService.lastHeard.isEmpty()) {
-                stateSubText.setText("最近识别：「" + VoiceService.lastHeard + "」· 长按光球说话");
+                stateSubText.setText("最近识别：「" + VoiceService.lastHeard + "」· 长按光球或音量键");
             } else {
-                stateSubText.setText(wakeOn
-                        ? "长按光球说话 · 说「嗨谷歌 / Hey Google」唤醒"
-                        : "长按光球说话 · 松手自动闭麦");
+                boolean volOn = prefs.getBoolean("vol_key_wake", true);
+                String volName = "up".equals(prefs.getString("vol_key_which", "down")) ? "音量上键" : "音量下键";
+                if (wakeOn && volOn) {
+                    stateSubText.setText("长按光球或" + volName + "唤醒 · 也可说「嗨谷歌」");
+                } else if (volOn) {
+                    stateSubText.setText("长按光球或" + volName + "说话 · 松手自动闭麦");
+                } else if (wakeOn) {
+                    stateSubText.setText("长按光球说话 · 说「嗨谷歌 / Hey Google」唤醒");
+                } else {
+                    stateSubText.setText("长按光球说话 · 松手自动闭麦");
+                }
             }
             pttDockBtn.setText("按住说话");
             pttDockBtn.setTextColor(0xFF04101A);
@@ -829,8 +877,79 @@ public class MainActivity extends Activity {
                 VoiceService.speakerMuted ? 0x33F59E0B : 0x16FFFFFF,
                 VoiceService.speakerMuted ? 0x66FBBF24 : 0x22FFFFFF,
                 15));
+
+        boolean volWakeOn = prefs.getBoolean("vol_key_wake", true);
+        String volWhich = prefs.getString("vol_key_which", "down");
+        if (!volWakeOn) {
+            sheetVolKeyBtn.setText("长按音量键：关");
+            sheetVolKeyBtn.setTextColor(0xFF94A3B8);
+            sheetVolKeyBtn.setBackground(pill(0x14FFFFFF, 0x20FFFFFF, 15));
+        } else if ("up".equals(volWhich)) {
+            sheetVolKeyBtn.setText("长按音量上键：开");
+            sheetVolKeyBtn.setTextColor(0xFFBAE6FD);
+            sheetVolKeyBtn.setBackground(pill(0x1638BDF8, 0x3338BDF8, 15));
+        } else {
+            sheetVolKeyBtn.setText("长按音量下键：开");
+            sheetVolKeyBtn.setTextColor(0xFFBAE6FD);
+            sheetVolKeyBtn.setBackground(pill(0x1638BDF8, 0x3338BDF8, 15));
+        }
+        boolean accOn = VolumeKeyAccessibilityService.serviceRunning;
+        sheetVolPermBtn.setText(accOn ? "跨应用键权：已开" : "跨应用键权：去开");
+        sheetVolPermBtn.setTextColor(accOn ? 0xFFA7F3D0 : 0xFFFDE68A);
+        sheetVolPermBtn.setBackground(pill(
+                accOn ? 0x2410B981 : 0x24F59E0B,
+                accOn ? 0x5534D399 : 0x55FBBF24,
+                15));
+
         String detailLine = VoiceService.details.isEmpty() ? "未连接" : VoiceService.details;
         sheetTelemetryText.setText(detailLine + " · " + VoiceService.audioDeviceLabel);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!VolumeKeyAccessibilityService.serviceRunning && prefs.getBoolean("vol_key_wake", true)) {
+            VoiceService svc = VoiceService.instance;
+            int targetKey = "up".equals(prefs.getString("vol_key_which", "down"))
+                    ? KeyEvent.KEYCODE_VOLUME_UP
+                    : KeyEvent.KEYCODE_VOLUME_DOWN;
+            if (svc != null && svc.connected && event.getKeyCode() == targetKey) {
+                int action = event.getAction();
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (!fgVolDown) {
+                        fgVolDown = true;
+                        fgVolLongTriggered = false;
+                        fgVolPttActive = false;
+                        fgVolKeyCode = targetKey;
+                        handler.removeCallbacks(fgVolLongTask);
+                        handler.postDelayed(fgVolLongTask, 420L);
+                    }
+                    return true;
+                } else if (action == KeyEvent.ACTION_UP) {
+                    handler.removeCallbacks(fgVolLongTask);
+                    boolean wasDown = fgVolDown;
+                    boolean wasLong = fgVolLongTriggered;
+                    boolean wasPtt = fgVolPttActive;
+                    fgVolDown = false;
+                    fgVolLongTriggered = false;
+                    fgVolPttActive = false;
+                    if (wasDown) {
+                        if (wasLong) {
+                            if (wasPtt) svc.onVolumeKeyLongPressEnd();
+                        } else {
+                            AudioManager am = getSystemService(AudioManager.class);
+                            if (am != null) {
+                                int dir = (fgVolKeyCode == KeyEvent.KEYCODE_VOLUME_UP)
+                                        ? AudioManager.ADJUST_RAISE
+                                        : AudioManager.ADJUST_LOWER;
+                                am.adjustStreamVolume(AudioManager.USE_DEFAULT_STREAM_TYPE, dir, AudioManager.FLAG_SHOW_UI);
+                            }
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -855,6 +974,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(uiTicker);
+        handler.removeCallbacks(fgVolLongTask);
+        if (fgVolPttActive && VoiceService.instance != null) {
+            VoiceService.instance.onVolumeKeyLongPressEnd();
+        }
+        fgVolDown = false;
+        fgVolLongTriggered = false;
+        fgVolPttActive = false;
         orbPressed = false;
         if (auroraView != null) auroraView.setAnimating(false);
         if (VoiceService.instance != null) VoiceService.instance.ptt(false);
