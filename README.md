@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Version-v0.6.1-818cf8?style=flat-square" alt="Version v0.6.1" />
+  <img src="https://img.shields.io/badge/Version-v0.6.2-818cf8?style=flat-square" alt="Version v0.6.2" />
   <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
   <img src="https://img.shields.io/badge/5G%20IPv6%20P2P-31ms-22d3ee?style=flat-square" alt="31ms IPv6 P2P" />
@@ -205,6 +205,7 @@ fola-voice-bridge/
 
 ## 📜 变更日志
 
+- **v0.6.2** — 全量修复 P0/P1/P2 安全与门控缺陷（断网重连强制闭麦清缓冲、自由模式手动闭麦立即生效、废弃过期 ASR 识别、15s 静默周期检查、英文词边界防误唤醒、繁简归一、电平静默衰减、安卓重连串行化/后台停刷新/真实路由与 AEC 状态显示），新增 27 项自动化回归单测
 - **v0.6.1** — 新增 **Acoustic Halo Core** 全密度安卓自适应桌面图标，重构中英文 GitHub 主页与视觉架构图
 - **v0.6.0** — 安卓客户端全新升级 **Liquid Aurora（液态极光球）** 原生硬件加速流体 UI 与毛玻璃滑出抽屉
 - **v0.5.0** — 新增 `sing-box` (SFA 1.14+) 单 VPN 融合配置生成器，实测 5G + 家用 IPv6 P2P 延迟降至 31ms；重构 16kHz/60ms 上行与抗 Funnel 断连机制

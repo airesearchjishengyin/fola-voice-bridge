@@ -40,6 +40,14 @@ class SpeakerProtocolTests(unittest.TestCase):
         hub.clear_downlink_callback(second)
         self.assertIsNone(hub._downlink_cb)
 
+    def test_clear_mic_buffer_discards_queued_and_partial_audio(self):
+        hub = AgyDirectAudioHub()
+        marker = struct.pack('<h', 12345) * 960
+        hub.push_mic_pcm16_16k(marker)
+        hub.clear_mic_buffer()
+        self.assertEqual(hub._mic_queued_bytes, 0)
+        self.assertFalse(hub._mic_queue)
+
 
 if __name__ == '__main__':
     unittest.main()

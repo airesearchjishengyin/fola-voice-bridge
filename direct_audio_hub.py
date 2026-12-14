@@ -37,6 +37,7 @@ class AgyDirectAudioHub:
         self._mic_lock = threading.Lock()
         self._mic_queue: collections.deque[bytes] = collections.deque()
         self._mic_queued_bytes = 0
+        self._mic_generation = 0
         self._max_mic_bytes = MIC_RATE * 2 * 2  # allow 2.0s WAN burst without chopping syllables
         self._mic_connected = False
 
@@ -84,6 +85,7 @@ class AgyDirectAudioHub:
         with self._mic_lock:
             self._mic_queue.clear()
             self._mic_queued_bytes = 0
+            self._mic_generation += 1
 
     def start(self) -> None:
         if self._srv is not None:
@@ -167,9 +169,13 @@ class AgyDirectAudioHub:
         silence_frame = b"\x00" * (MIC_FRAME_SAMPLES * 2)
         pending = bytearray()
         next_tick = time.perf_counter()
+        generation = self._mic_generation
         try:
             while not self._stop.is_set():
                 with self._mic_lock:
+                    if generation != self._mic_generation:
+                        generation = self._mic_generation
+                        pending.clear()
                     while self._mic_queue and len(pending) < len(silence_frame) * 2:
                         chunk = self._mic_queue.popleft()
                         self._mic_queued_bytes -= len(chunk)

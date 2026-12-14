@@ -14,24 +14,70 @@ DEFAULT_WAKE_WORDS = [
     "嗨谷歌",
     "嘿谷歌",
     "你好谷歌",
-    "打开语音",
     "fola",
+    "你好 Fola",
+    "嘿 Fola",
+    "嗨 Fola",
+    "唤醒 Fola",
+    "开始 Fola",
+    "开始对话",
+    "唤醒语音",
+    "小助手",
+    "你好助手",
+    "开始语音",
+    "打开语音助手",
 ]
 
 # Common fuzzy ASR spellings for "Hey Google" / "嗨谷歌" / "Fola"
 BUILTIN_ALIASES = {
-    "hey google": ["heygoogle", "heygug", "heigoogle", "okgoogle", "heygo", "黑谷歌", "嗨谷歌", "嘿谷歌", "嘿古哥", "嗨古哥", "黑古哥", "你好谷歌", "海谷歌", "heygu"],
-    "嗨谷歌": ["嗨谷歌", "嘿谷歌", "黑谷歌", "海谷歌", "嗨古哥", "嘿古哥", "害谷歌", "heygoogle", "okgoogle"],
-    "fola": ["fola", "flora", "fora", "pola", "佛拉", "福拉", "弗拉", "法拉"],
+    # Keep English aliases as complete words. Substring aliases such as "heygo"
+    # and "fora" caused ordinary sentences to open the microphone.
+    "hey google": ["heygoogle", "黑谷歌", "嗨谷歌", "嘿谷歌", "嘿古哥", "嗨古哥", "黑古哥", "海谷歌"],
+    "ok google": ["okgoogle", "欧克谷歌", "哦可谷歌"],
+    "嗨谷歌": ["嘿谷歌", "黑谷歌", "海谷歌", "嗨古哥", "嘿古哥", "害谷歌", "你好骨哥"],
+    "嘿谷歌": ["黑谷歌", "海谷歌", "嘿古哥", "你好骨哥"],
+    "你好谷歌": ["你好骨哥", "你好古哥"],
+    "fola": ["佛拉", "福拉", "弗拉", "法拉"],
 }
 
-SLEEP_WORDS = ["休眠", "闭麦", "进入静音", "停止监听", "结束对话", "go to sleep", "mute mic"]
+SLEEP_WORDS = [
+    "休眠", "闭麦", "关闭麦克风", "停止监听", "停止语音", "结束对话", "结束通话",
+    "回到待机", "进入待机", "暂停监听", "静音", "不要监听", "停止收音",
+    "go to sleep", "mute mic", "mute microphone", "stop listening", "stop listening now",
+]
+SLEEP_ALIASES = {
+    "休眠": ["修眠", "睡眠"],
+    "闭麦": ["闭上麦克风"],
+    "静音": ["静音麦克风"],
+}
+
+TRADITIONAL_TO_SIMPLIFIED = str.maketrans({
+    "結": "结", "束": "束", "對": "对", "話": "话", "語": "语", "進": "进",
+    "入": "入", "靜": "静", "聽": "听", "閉": "闭", "麥": "麦", "開": "开",
+    "啟": "启", "動": "动", "習": "习", "復": "复", "說": "说", "喚": "唤",
+    "關": "关", "監": "监", "暫": "暂", "聲": "声", "個": "个",
+})
 
 CLEAN_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
 def normalize_text(text: str) -> str:
-    return CLEAN_RE.sub("", text.lower())
+    return CLEAN_RE.sub("", text.lower().translate(TRADITIONAL_TO_SIMPLIFIED))
+
+
+def _phrase_matches(transcript: str, phrase: str) -> bool:
+    """Chinese phrases match within a sentence; English phrases require word boundaries."""
+    norm_transcript = normalize_text(transcript)
+    norm_phrase = normalize_text(phrase)
+    if not norm_phrase:
+        return False
+    if any("\u3400" <= c <= "\u9fff" for c in norm_phrase):
+        return norm_phrase in norm_transcript
+    words = re.findall(r"[a-z0-9]+", phrase.lower())
+    if not words:
+        return False
+    pattern = r"(?<![a-z0-9])" + r"[\W_]+".join(map(re.escape, words)) + r"(?![a-z0-9])"
+    return re.search(pattern, transcript.lower(), flags=re.IGNORECASE) is not None
 
 
 def match_phrase(transcript: str, targets: list[str], use_aliases: bool = True) -> str | None:
@@ -42,12 +88,14 @@ def match_phrase(transcript: str, targets: list[str], use_aliases: bool = True) 
         key = raw.strip().lower()
         if not key:
             continue
-        norm_key = normalize_text(key)
-        if norm_key and norm_key in norm:
+        if _phrase_matches(transcript, key):
             return raw.strip()
-        if use_aliases and key in BUILTIN_ALIASES:
-            for alias in BUILTIN_ALIASES[key]:
-                if alias in norm:
+        aliases = BUILTIN_ALIASES.get(key, [])
+        if use_aliases and key in SLEEP_ALIASES:
+            aliases = SLEEP_ALIASES[key]
+        if use_aliases and aliases:
+            for alias in aliases:
+                if _phrase_matches(transcript, alias):
                     return raw.strip()
     return None
 
@@ -192,13 +240,17 @@ class SpeechUtteranceDetector:
         self._active = False
         self._chunks: list[np.ndarray] = []
         self._samples = 0
+        self._voiced_samples = 0
         self._silence_samples = 0
 
     def reset(self) -> None:
         self._active = False
         self._chunks.clear()
         self._samples = 0
+        self._voiced_samples = 0
         self._silence_samples = 0
+        self._pre_roll.clear()
+        self._pre_roll_samples = 0
 
     def feed(self, f32_chunk: np.ndarray, rms: float) -> None:
         if f32_chunk.size == 0:
@@ -214,6 +266,7 @@ class SpeechUtteranceDetector:
                 self._active = True
                 self._chunks = list(self._pre_roll)
                 self._samples = self._pre_roll_samples
+                self._voiced_samples = f32_chunk.size
                 self._silence_samples = 0
             return
 
@@ -223,6 +276,7 @@ class SpeechUtteranceDetector:
             self._silence_samples += f32_chunk.size
         else:
             self._silence_samples = 0
+            self._voiced_samples += f32_chunk.size
 
         should_flush = (
             self._silence_samples >= self.silence_end_samples
@@ -230,6 +284,7 @@ class SpeechUtteranceDetector:
         )
         if should_flush:
             audio = np.concatenate(self._chunks) if self._chunks else np.zeros(0, dtype=np.float32)
+            voiced_samples = self._voiced_samples
             self.reset()
-            if audio.size >= self.min_samples and self.on_utterance is not None:
+            if voiced_samples >= self.min_samples and self.on_utterance is not None:
                 self.on_utterance(audio)

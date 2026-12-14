@@ -304,7 +304,6 @@ public class MainActivity extends Activity {
             return insets;
         });
 
-        handler.post(uiTicker);
     }
 
     private TextView makeCircleIconButton(String text, int bg, int stroke, int fg) {
@@ -556,12 +555,15 @@ public class MainActivity extends Activity {
 
     private void migratePrefsIfNeeded() {
         String wan = prefs.getString("wan_url", "");
-        if (wan.isEmpty() || wan.startsWith("https://192.168.")) {
+        if (wan.isEmpty() || wan.contains("your-mac.your-tailnet.ts.net")) {
             prefs.edit().putString("wan_url", VoiceService.DEFAULT_WAN_URL).apply();
+        }
+        String savedWakeWords = prefs.getString("wake_words", "");
+        if ("hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola".equals(savedWakeWords)) {
+            prefs.edit().putString("wake_words", VoiceService.DEFAULT_WAKE_WORDS).apply();
         }
         if (!prefs.getBoolean("wan_only_v1", false)) {
             prefs.edit()
-                    .putString("wan_url", VoiceService.DEFAULT_WAN_URL)
                     .putBoolean("prefer_lan", false)
                     .putBoolean("wan_only_v1", true)
                     .apply();
@@ -752,6 +754,16 @@ public class MainActivity extends Activity {
             pttDockBtn.setText("正在听 · 松手结束");
             pttDockBtn.setTextColor(0xFF042F2E);
             pttDockBtn.setBackground(gradientPill(0xFF34D399, 0xFF22D3EE, 0x66A7F3D0, 22));
+        } else if (!VoiceService.liveReady) {
+            visualMode = LiquidAuroraView.MODE_CONNECTING;
+            visualEnergy = Math.max(0.08f, up * 0.3f);
+            stateTitleText.setText("语音链路已连接");
+            stateSubText.setText(VoiceService.agentStatus == null || VoiceService.agentStatus.isEmpty()
+                    ? "等待 Fola 启动并加入会话"
+                    : VoiceService.agentStatus);
+            pttDockBtn.setText("按住说话");
+            pttDockBtn.setTextColor(0xFFE2E8F0);
+            pttDockBtn.setBackground(pill(0x1AFFFFFF, 0x30FFFFFF, 22));
         } else if ("wake_active".equals(VoiceService.gateState)) {
             visualMode = folaSpeaking ? LiquidAuroraView.MODE_SPEAKING : LiquidAuroraView.MODE_WAKE;
             visualEnergy = Math.max(up, down);
@@ -773,6 +785,16 @@ public class MainActivity extends Activity {
             pttDockBtn.setText("按住打断说话");
             pttDockBtn.setTextColor(0xFF04101A);
             pttDockBtn.setBackground(gradientPill(0xFF67E8F9, 0xFF818CF8, 0x44FFFFFF, 22));
+        } else if (VoiceService.micOpen) {
+            visualMode = LiquidAuroraView.MODE_LISTENING;
+            visualEnergy = Math.max(0.22f, up);
+            stateTitleText.setText("麦克风已开启");
+            stateSubText.setText(VoiceService.lastEvent.isEmpty()
+                    ? "当前正在开麦，可点右上角「···」立刻闭麦"
+                    : VoiceService.lastEvent);
+            pttDockBtn.setText("按住说话");
+            pttDockBtn.setTextColor(0xFF042F2E);
+            pttDockBtn.setBackground(gradientPill(0xFF34D399, 0xFF22D3EE, 0x66A7F3D0, 22));
         } else {
             visualMode = LiquidAuroraView.MODE_STANDBY;
             visualEnergy = wakeOn ? up * 0.6f : 0f;
@@ -824,12 +846,15 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (auroraView != null) auroraView.setAnimating(true);
+        handler.removeCallbacks(uiTicker);
+        handler.post(uiTicker);
         AutofillManager afm = getSystemService(AutofillManager.class);
         if (afm != null) afm.cancel();
     }
 
     @Override
     protected void onPause() {
+        handler.removeCallbacks(uiTicker);
         orbPressed = false;
         if (auroraView != null) auroraView.setAnimating(false);
         if (VoiceService.instance != null) VoiceService.instance.ptt(false);

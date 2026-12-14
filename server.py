@@ -556,6 +556,24 @@ class GateController:
         self._ensure_agent_cb: Any = None
         self._last_ensure_ts: float = 0.0
         self._asr_busy = False
+        self._recognition_generation = 0
+        self._manual_sleep = False
+
+    def _invalidate_recognition_locked(self) -> None:
+        self._recognition_generation += 1
+        self._asr_busy = False
+
+    def reset_connection(self) -> None:
+        """A new WebSocket always starts closed, even if the previous peer vanished mid-PTT."""
+        with self._lock:
+            self._invalidate_recognition_locked()
+            self.ptt_held = False
+            self.ptt_release_grace_until = 0.0
+            self.wake_active = False
+            self._manual_sleep = False
+            self.mode = "ptt_wake"
+            self.wake_last_activity = 0.0
+            self.last_event = "新连接已建立，闭麦待机"
 
     def set_chime_callback(self, cb: Any) -> None:
         self._chime_cb = cb
@@ -591,23 +609,38 @@ class GateController:
     ) -> dict[str, Any]:
         with self._lock:
             if mode in ("ptt_wake", "ptt_only", "open"):
-                self.mode = mode
-                if mode == "ptt_only":
+                if mode != self.mode:
+                    self._invalidate_recognition_locked()
+                    self.mode = mode
+                    self.ptt_held = False
+                    self.ptt_release_grace_until = 0.0
                     self.wake_active = False
-                elif mode == "open":
-                    self.last_event = "自由通话模式（全程开麦）"
-                else:
-                    self.last_event = "闭麦待机（按住说话或说 Hey Google / 嗨谷歌）"
+                    self._manual_sleep = False
+                    if mode == "ptt_only":
+                        self.last_event = "闭麦待机（仅按住说话）"
+                    elif mode == "open":
+                        self.last_event = "自由通话模式（全程开麦）"
+                    else:
+                        self.last_event = "闭麦待机（按住说话或说 Hey Google / 嗨谷歌）"
+                elif not sleep_now and self._manual_sleep:
+                    # An explicit mode save is also the user's request to leave
+                    # the temporary manual-sleep override.
+                    self._manual_sleep = False
+                    self.last_event = "自由通话模式（全程开麦）" if mode == "open" else "闭麦待机"
             if wake_words is not None:
                 cleaned = [w.strip() for w in wake_words if w and w.strip()]
-                if cleaned:
-                    self.wake_words = cleaned
+                self.wake_words = cleaned or list(DEFAULT_WAKE_WORDS)
+                self._invalidate_recognition_locked()
             if wake_timeout_sec is not None:
                 self.wake_timeout_sec = max(5.0, min(120.0, float(wake_timeout_sec)))
             if sleep_now:
+                self._invalidate_recognition_locked()
+                if self.mode == "open":
+                    self.mode = "ptt_wake"
                 self.wake_active = False
                 self.ptt_held = False
                 self.ptt_release_grace_until = 0.0
+                self._manual_sleep = True
                 self.last_event = "已手动回到闭麦待机"
         if sleep_now:
             self._emit_chime("sleep")
@@ -618,6 +651,8 @@ class GateController:
         play_kind: str | None = None
         with self._lock:
             if active:
+                self._invalidate_recognition_locked()
+                self._manual_sleep = False
                 if not self.ptt_held:
                     play_kind = "ptt_on"
                 self.ptt_held = True
@@ -626,11 +661,12 @@ class GateController:
                 self.last_event = f"按住说话中（来源：{source}）"
             else:
                 if self.ptt_held:
+                    self._invalidate_recognition_locked()
                     play_kind = "ptt_off"
-                self.ptt_held = False
-                # 0.35s tail grace so last syllable is never cut off on release
-                self.ptt_release_grace_until = now + 0.35
-                self.last_event = "松手已闭麦待机"
+                    self.ptt_held = False
+                    # Preserve only the real press/release transition tail.
+                    self.ptt_release_grace_until = now + 0.35
+                    self.last_event = "松手已闭麦待机"
         if play_kind:
             self._emit_chime(play_kind)
         if active:
@@ -640,18 +676,28 @@ class GateController:
     def toggle_wake_active(self, source: str = "headset") -> dict[str, Any]:
         now = time.time()
         opened = False
+        denied = False
         with self._lock:
-            if self.wake_active:
+            if self.mode != "ptt_wake":
+                self.last_event = "当前模式不允许手动开麦，请使用按住说话"
+                denied = True
+            else:
+                self._invalidate_recognition_locked()
+            if denied:
+                chime = None
+            elif self.wake_active:
                 self.wake_active = False
                 self.last_event = f"已闭麦待机（{source}）"
                 chime = "sleep"
             else:
                 self.wake_active = True
+                self._manual_sleep = False
                 self.wake_last_activity = now
                 self.last_event = f"已开麦对话中（{source}）"
                 chime = "wake"
                 opened = True
-        self._emit_chime(chime)
+        if chime:
+            self._emit_chime(chime)
         if opened:
             self._maybe_ensure_agent()
         return self.snapshot()
@@ -667,6 +713,7 @@ class GateController:
             if self.mode == "ptt_wake" and self.wake_active and not self.ptt_held:
                 if time.time() - self.wake_last_activity >= self.wake_timeout_sec:
                     self.wake_active = False
+                    self._invalidate_recognition_locked()
                     self.last_event = f"静默超过 {int(self.wake_timeout_sec)} 秒，已自动闭麦待机"
                     should_chime = True
         if should_chime:
@@ -676,7 +723,7 @@ class GateController:
         now = time.time()
         with self._lock:
             if self.mode == "open":
-                return True
+                return not self._manual_sleep
             if self.ptt_held or now < self.ptt_release_grace_until:
                 return True
             if self.mode == "ptt_wake" and self.wake_active:
@@ -690,6 +737,7 @@ class GateController:
             is_currently_awake = self.wake_active
             targets = list(self.wake_words)
             self._asr_busy = True
+            generation = self._recognition_generation
 
         def _worker() -> None:
             try:
@@ -697,6 +745,8 @@ class GateController:
                 if not text:
                     return
                 with self._lock:
+                    if generation != self._recognition_generation or self.mode != "ptt_wake" or self.ptt_held:
+                        return
                     self.last_heard = text[:60]
 
                 if not is_currently_awake:
@@ -704,24 +754,31 @@ class GateController:
                     if matched:
                         logger.info("Wake word matched (%s) from '%s'", matched, text)
                         with self._lock:
+                            if generation != self._recognition_generation or self.mode != "ptt_wake" or self.ptt_held:
+                                return
                             self.wake_active = True
+                            self._manual_sleep = False
                             self.wake_last_activity = time.time()
                             self.last_event = f"已唤醒（「{matched}」），请继续说话"
                         self._emit_chime("wake")
                         self._maybe_ensure_agent()
                 else:
-                    sleep_hit = match_phrase(text, SLEEP_WORDS, use_aliases=False)
+                    sleep_hit = match_phrase(text, SLEEP_WORDS, use_aliases=True)
                     if sleep_hit:
                         logger.info("Sleep word matched (%s) from '%s'", sleep_hit, text)
                         with self._lock:
+                            if generation != self._recognition_generation or not self.wake_active:
+                                return
                             self.wake_active = False
+                            self._invalidate_recognition_locked()
                             self.last_event = f"已休眠闭麦（「{sleep_hit}」）"
                         self._emit_chime("sleep")
             except Exception as exc:
                 logger.warning("Wake word ASR error: %s", exc)
             finally:
                 with self._lock:
-                    self._asr_busy = False
+                    if generation == self._recognition_generation:
+                        self._asr_busy = False
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -729,7 +786,7 @@ class GateController:
         now = time.time()
         with self._lock:
             mic_open = (
-                self.mode == "open"
+                (self.mode == "open" and not self._manual_sleep)
                 or self.ptt_held
                 or now < self.ptt_release_grace_until
                 or (self.mode == "ptt_wake" and self.wake_active)
@@ -737,7 +794,9 @@ class GateController:
             rem = 0
             if self.mode == "ptt_wake" and self.wake_active and not self.ptt_held:
                 rem = max(0, int(round(self.wake_timeout_sec - (now - self.wake_last_activity))))
-            if self.mode == "open":
+            if self._manual_sleep:
+                state = "standby"
+            elif self.mode == "open":
                 state = "open"
             elif self.ptt_held or now < self.ptt_release_grace_until:
                 state = "ptt_held"
@@ -802,7 +861,9 @@ class DuplexAudioSession:
         self._direct_callback = self._on_direct_downlink
 
         self.uplink_level = 0.0
+        self.uplink_last_active = 0.0
         self.downlink_level = 0.0
+        self.downlink_last_active = 0.0
         self.uplink_frames = 0
         self.downlink_frames = 0
         self.playback_name = "回环测试"
@@ -824,6 +885,8 @@ class DuplexAudioSession:
         if not self._running:
             return
         self.downlink_level = min(1.0, rms * 4.0)
+        if rms >= 0.012:
+            self.downlink_last_active = time.monotonic()
         self.downlink_frames += 1
         if self.gate is not None and rms >= 0.012:
             self.gate.touch_activity()
@@ -917,6 +980,8 @@ class DuplexAudioSession:
         f32 = pcm16.astype(np.float32) / 32768.0
         rms = float(np.sqrt(np.mean(f32 * f32)))
         self.uplink_level = min(1.0, rms * 4.0)
+        if rms >= 0.010:
+            self.uplink_last_active = time.monotonic()
         self.uplink_frames += 1
 
         if self.loopback_test:
@@ -987,6 +1052,8 @@ class DuplexAudioSession:
         mono = np.mean(indata, axis=1).astype(np.float32) if indata.shape[1] > 1 else indata[:, 0].copy()
         rms = float(np.sqrt(np.mean(mono * mono)))
         self.downlink_level = min(1.0, rms * 4.0)
+        if rms >= 0.012:
+            self.downlink_last_active = time.monotonic()
         if self.gate is not None and rms >= 0.012:
             # Keep wake window alive while Fola is replying
             self.gate.touch_activity()
@@ -1207,6 +1274,8 @@ async def ws_bridge(websocket: WebSocket) -> None:
             except Exception:
                 pass
         active_ws = websocket
+        gate_controller.reset_connection()
+        direct_hub.clear_mic_buffer()
 
     mode = websocket.query_params.get("mode", "auto")
     capture_param = websocket.query_params.get("capture")
@@ -1280,8 +1349,8 @@ async def ws_bridge(websocket: WebSocket) -> None:
         json.dumps(
             {
                 "type": "ready",
-                "sample_rate": WIRE_SAMPLE_RATE,
-                "frame_samples": WIRE_FRAME_SAMPLES,
+                "sample_rate": uplink_rate if loopback_test else WIRE_SAMPLE_RATE,
+                "frame_samples": (uplink_rate * 60 // 1000) if loopback_test and uplink_rate == 16000 else WIRE_FRAME_SAMPLES,
                 "loopback_test": loopback_test,
                 "playback_device": session.playback_name,
                 "capture_device": session.capture_name,
@@ -1300,6 +1369,12 @@ async def ws_bridge(websocket: WebSocket) -> None:
         cached_st: dict[str, Any] = {"running": False, "live_ready": False, "status_msg": "待机", "quota_warning": None}
         while True:
             await asyncio.sleep(0.25)
+            gate_controller.check_auto_sleep()
+            now_mono = time.monotonic()
+            if now_mono - session.uplink_last_active > 0.4:
+                session.uplink_level = 0.0
+            if now_mono - session.downlink_last_active > 0.4:
+                session.downlink_level = 0.0
             tick += 1
             if tick % 4 == 1:
                 cached_st = agy_manager.status_summary()
@@ -1362,10 +1437,11 @@ async def ws_bridge(websocket: WebSocket) -> None:
     finally:
         send_fut.cancel()
         meter_fut.cancel()
-        if active_ws is websocket:
-            gate_controller.set_chime_callback(None)
         session.stop()
         async with active_ws_lock:
             if active_ws is websocket:
+                gate_controller.set_chime_callback(None)
+                gate_controller.reset_connection()
+                direct_hub.clear_mic_buffer()
                 active_ws = None
         logger.info("Audio bridge session closed: %s", close_reason)

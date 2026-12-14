@@ -200,7 +200,7 @@
       </div>
       <div class="field">
         <label for="wakeWordsInput">口袋唤醒提示语（逗号分隔，唤醒后会“叮咚”一声）</label>
-        <input id="wakeWordsInput" type="text" value="hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola" />
+        <input id="wakeWordsInput" type="text" value="hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola,你好 Fola,嘿 Fola,嗨 Fola,唤醒 Fola,开始 Fola,开始对话,唤醒语音,小助手,你好助手,开始语音,打开语音助手" />
       </div>
       <div class="row">
         <button id="saveGateBtn" class="btn on">保存唤醒词与模式</button>
@@ -355,6 +355,10 @@
 
     function renderGate(g) {
       if (!g) return;
+      if (g.mode && gateModeSelect.value !== g.mode) {
+        gateModeSelect.value = g.mode;
+        localStorage.setItem("fola_gate_mode", g.mode);
+      }
       const open = Boolean(g.mic_open);
       pttPad.classList.toggle("open", open);
 

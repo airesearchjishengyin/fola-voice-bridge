@@ -55,7 +55,7 @@ public class VoiceService extends Service {
 
     public static final String DEFAULT_WAN_URL = "https://your-mac.your-tailnet.ts.net/voice";
     public static final String DEFAULT_LAN_URL = "https://192.168.1.100:8766";
-    public static final String DEFAULT_WAKE_WORDS = "hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola";
+    public static final String DEFAULT_WAKE_WORDS = "hey google,ok google,嗨谷歌,嘿谷歌,你好谷歌,fola,你好 Fola,嘿 Fola,嗨 Fola,唤醒 Fola,开始 Fola,开始对话,唤醒语音,小助手,你好助手,开始语音,打开语音助手";
 
     public static volatile VoiceService instance;
     public static volatile String status = "未连接";
@@ -91,6 +91,9 @@ public class VoiceService extends Service {
     private String token = "";
     private int retries = 0;
     private boolean autoStartSent = false;
+    private volatile boolean reconnectScheduled = false;
+    private volatile boolean aecActive = false;
+    private Runnable pendingReconnect;
 
     private Thread captureThread;
     private Thread playbackThread;
@@ -285,14 +288,20 @@ public class VoiceService extends Service {
                 }
                 AudioDeviceInfo chosen = btBle != null ? btBle : (btSco != null ? btSco : (wired != null ? wired : builtinSpeaker));
                 if (chosen != null) {
-                    audioManager.setCommunicationDevice(chosen);
-                    String name = chosen.getProductName() != null ? chosen.getProductName().toString() : "";
-                    if (chosen == btBle || chosen == btSco) {
+                    boolean accepted = audioManager.setCommunicationDevice(chosen);
+                    AudioDeviceInfo actual = audioManager.getCommunicationDevice();
+                    if (!accepted || actual == null || actual.getId() != chosen.getId()) {
+                        audioDeviceLabel = actual == null ? "系统默认音频（路由切换失败）" : "系统当前音频（路由切换失败）";
+                        Log.w(TAG, "Requested audio route was not applied. accepted=" + accepted + " actual=" + actual);
+                        return;
+                    }
+                    String name = actual.getProductName() != null ? actual.getProductName().toString() : "";
+                    if (actual.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET || actual.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
                         audioDeviceLabel = "蓝牙耳机" + (name.isEmpty() ? "" : " (" + name + ")");
-                    } else if (chosen == wired) {
+                    } else if (actual.getType() == AudioDeviceInfo.TYPE_WIRED_HEADSET || actual.getType() == AudioDeviceInfo.TYPE_USB_HEADSET) {
                         audioDeviceLabel = "有线耳机" + (name.isEmpty() ? "" : " (" + name + ")");
                     } else {
-                        audioDeviceLabel = "手机扬声器（已开硬件回声消除）";
+                        audioDeviceLabel = aecActive ? "手机扬声器（已开硬件回声消除）" : "手机扬声器";
                     }
                     Log.i(TAG, "Audio route -> " + audioDeviceLabel + " type=" + chosen.getType());
                     return;
@@ -328,7 +337,10 @@ public class VoiceService extends Service {
         try {
             if (AcousticEchoCanceler.isAvailable()) {
                 aec = AcousticEchoCanceler.create(sessionId);
-                if (aec != null) aec.setEnabled(true);
+                if (aec != null) {
+                    aec.setEnabled(true);
+                    aecActive = aec.getEnabled();
+                }
             }
             if (NoiseSuppressor.isAvailable()) {
                 ns = NoiseSuppressor.create(sessionId);
@@ -336,6 +348,9 @@ public class VoiceService extends Service {
             }
         } catch (Exception e) {
             Log.w(TAG, "AudioFX init warning", e);
+        }
+        if (aecActive && "手机扬声器".equals(audioDeviceLabel)) {
+            audioDeviceLabel = "手机扬声器（已开硬件回声消除）";
         }
 
         AudioAttributes attrs = new AudioAttributes.Builder()
@@ -545,11 +560,17 @@ public class VoiceService extends Service {
 
     private void connectWebSocket() {
         if (!running) return;
+        if (pendingReconnect != null) {
+            handler.removeCallbacks(pendingReconnect);
+            pendingReconnect = null;
+        }
+        reconnectScheduled = false;
         updateStatus("正在连接 Mac（" + routeLabel + "）...");
         String wsUrl = activeBaseUrl.replaceFirst("^https://", "wss://")
                 + "/ws?client=android&mode=auto&in_rate=16000&token=" + Uri.encode(token);
 
         WebSocket prev = ws;
+        ws = null;
         if (prev != null) {
             try { prev.cancel(); } catch (Exception ignored) {}
         }
@@ -564,6 +585,7 @@ public class VoiceService extends Service {
                 }
                 connected = true;
                 retries = 0;
+                reconnectScheduled = false;
                 lastRxMs = System.currentTimeMillis();
                 audioQueue.clear();
                 updateStatus("已连接（" + routeLabel + "），等待 Fola 状态...");
@@ -636,7 +658,8 @@ public class VoiceService extends Service {
             @Override
             public void onFailure(WebSocket w, Throwable t, Response r) {
                 Log.w(TAG, "WS onFailure: " + (t != null ? t.toString() : "null"));
-                onConnectionLost(w, "网络波动，准备重连: " + (t != null ? t.getMessage() : ""), false);
+                boolean unauthorized = r != null && r.code() == 401;
+                onConnectionLost(w, unauthorized ? "访问令牌无效，请检查连接设置" : "网络波动，准备重连: " + (t != null ? t.getMessage() : ""), unauthorized);
             }
 
             @Override
@@ -663,16 +686,34 @@ public class VoiceService extends Service {
     }
 
     private void onConnectionLost(WebSocket w, String msg, boolean terminal) {
-        if (w != ws || !running) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(() -> onConnectionLost(w, msg, terminal));
+            return;
+        }
+        if (w == null || w != ws || !running) return;
+        ws = null;
         connected = false;
         held = false;
         confirmed = false;
+        micOpen = false;
+        gateState = "standby";
         rttMs = -1;
         updateStatus(msg);
-        if (!terminal) {
-            long delay = Math.min(10000L, 800L * (1L << Math.min(4, retries++)));
-            handler.postDelayed(this::pickRouteAndConnect, delay);
+        audioQueue.clear();
+        if (terminal) {
+            stopSelf();
+            return;
         }
+        if (reconnectScheduled) return;
+        reconnectScheduled = true;
+        long delay = Math.min(10000L, 800L * (1L << Math.min(4, retries++)));
+        pendingReconnect = () -> {
+            pendingReconnect = null;
+            if (!running || connected) return;
+            reconnectScheduled = false;
+            pickRouteAndConnect();
+        };
+        handler.postDelayed(pendingReconnect, delay);
     }
 
     public void syncGateConfig(boolean sleepNow) {
@@ -691,7 +732,7 @@ public class VoiceService extends Service {
                 String s = part.trim();
                 if (!s.isEmpty()) arr.put(s);
             }
-            if (arr.length() > 0) obj.put("wake_words", arr);
+            obj.put("wake_words", arr);
             w.send(obj.toString());
         } catch (Exception ignored) {}
     }
