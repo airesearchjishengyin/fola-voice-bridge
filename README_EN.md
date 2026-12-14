@@ -9,9 +9,10 @@
 
 <p>
   <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Version-v0.6.2-818cf8?style=flat-square" alt="Version v0.6.2" />
+  <img src="https://img.shields.io/badge/Version-v0.6.3-818cf8?style=flat-square" alt="Version v0.6.3" />
   <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
+  <img src="https://img.shields.io/badge/iOS-Safari%20PWA%20(Beta)-38bdf8?style=flat-square&logo=apple&logoColor=white" alt="iOS Safari PWA Beta" />
   <img src="https://img.shields.io/badge/5G%20IPv6%20P2P-31ms-22d3ee?style=flat-square" alt="31ms IPv6 P2P" />
   <img src="https://img.shields.io/badge/sing--box-SFA%201.14%2B-6366f1?style=flat-square" alt="sing-box 1.14+" />
 </p>
@@ -65,7 +66,9 @@
    tailscale serve --bg --set-path /voice http://127.0.0.1:8765
    tailscale funnel --bg --set-path /voice http://127.0.0.1:8765
    ```
-4. **Build & install the Android client** (see [android-app/README.md](android-app/README.md)) or open `https://<your-mac>.<your-tailnet>.ts.net/voice/` directly in your mobile browser.
+4. **Connect from mobile**:
+   - **Android (verified)**: Build & install the native client (see [android-app/README.md](android-app/README.md)).
+   - **iPhone / iPad (iOS Safari PWA — Beta, untested on physical iPhone)**: Open `https://<your-mac>.<your-tailnet>.ts.net/voice/` in Safari → **Share** → **Add to Home Screen** for the full-screen Liquid Aurora PWA. Works alongside the official App Store **sing-box (SFI)** single-VPN client (note: iOS Safari suspends web mic capture when locked/backgrounded, so foreground PTT is recommended).
 5. **Optional 31 ms 5G P2P Single-VPN setup**: See [sfa/README.md](sfa/README.md).
 
 ## License

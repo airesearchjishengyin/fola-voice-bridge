@@ -10,11 +10,11 @@
 
 ---
 
-## 1. 准备 SFA 客户端与校验工具
+## 1. 准备客户端与校验工具
 
-从 [SagerNet/sing-box Releases](https://github.com/SagerNet/sing-box/releases) 下载 **v1.14.0 及以上版本**（如 `v1.14.9`）：
-- 手机安装：`SFA-<version>-arm64-v8a.apk`
-- （可选）Mac 本机校验：`sing-box-<version>-darwin-arm64.tar.gz`，解压后把 `sing-box` 放到 `sfa/bin/sing-box`
+- **Android**：从 [SagerNet/sing-box Releases](https://github.com/SagerNet/sing-box/releases) 下载 **v1.14.0 及以上版本**（`SFA-<version>-arm64-v8a.apk`）；
+- **iPhone / iPad（iOS）**：直接在 App Store 安装官方 **sing-box (SFI)**，可直接导入本脚本生成的同一份单 VPN JSON 配置（导入后同样在 `Tools > Endpoints` 完成一次 Tailscale 授权即可，目前尚未在 iPhone 真机实测）；
+- **（可选）Mac 本机校验**：下载 `sing-box-<version>-darwin-arm64.tar.gz`，解压后把 `sing-box` 放到 `sfa/bin/sing-box`。
 
 ## 2. 一键生成融合配置（零密钥回显）
 

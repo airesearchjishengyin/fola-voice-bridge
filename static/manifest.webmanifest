@@ -1,0 +1,25 @@
+{
+  "name": "Fola 语音 · Antigravity Voice Bridge",
+  "short_name": "Fola 语音",
+  "description": "Low-latency mobile & Bluetooth headset voice bridge for macOS Antigravity Voice Mode (Fola)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#030509",
+  "theme_color": "#050811",
+  "icons": [
+    {
+      "src": "./static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

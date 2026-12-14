@@ -9,9 +9,10 @@
 
 <p>
   <a href="https://github.com/airesearchjishengyin/fola-voice-bridge/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Version-v0.6.2-818cf8?style=flat-square" alt="Version v0.6.2" />
+  <img src="https://img.shields.io/badge/Version-v0.6.3-818cf8?style=flat-square" alt="Version v0.6.3" />
   <img src="https://img.shields.io/badge/macOS-13%2B-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8-15" />
+  <img src="https://img.shields.io/badge/iOS-Safari%20PWA%20(Beta)-38bdf8?style=flat-square&logo=apple&logoColor=white" alt="iOS Safari PWA Beta" />
   <img src="https://img.shields.io/badge/5G%20IPv6%20P2P-31ms-22d3ee?style=flat-square" alt="31ms IPv6 P2P" />
   <img src="https://img.shields.io/badge/sing--box-SFA%201.14%2B-6366f1?style=flat-square" alt="sing-box 1.14+" />
 </p>
@@ -164,12 +165,24 @@ tailscale funnel --bg --set-path /voice http://127.0.0.1:8765
 tailscale serve status
 ```
 
-### 第四步：安装手机客户端
+### 第四步：连接手机客户端（Android / iPhone 均支持）
 
-- **推荐：原生安卓 App（v0.6.1）**  
+- **Android（推荐，支持锁屏口袋唤醒）**：原生 App（`v0.6.2`）  
   按 [android-app/README.md](android-app/README.md) 使用 `./build.sh` 单脚本编译安装，打开 App 点击右上角 `···` → `连接与唤醒词设置`，填入你的 `https://<your-mac>.<your-tailnet>.ts.net/voice` 与 `.bridge_token`。
-- **轻量备选：手机浏览器直开**  
-  直接访问 `https://<your-mac>.<your-tailnet>.ts.net/voice/` 并输入访问令牌。
+- **iPhone / iPad（零安装 iOS PWA，Beta）**：  
+  1. 用 **Safari** 打开 `https://<your-mac>.<your-tailnet>.ts.net/voice/`；
+  2. 点击底部 **分享** → **添加到主屏幕**，即可获得带声场光环图标的 **Liquid Aurora 全屏 App 体验**（已针对 iOS Safari 同步手势解锁 `AudioContext` 与刘海屏安全区适配）；
+  3. 点击右上角 `···` 填入 `.bridge_token` 后，轻点中央液态光球即可连接，长按光球说话；
+  4. **出门 5G 低延迟**：可在 App Store 安装官方 **sing-box (SFI)**，直接导入 [sfa/generate_sfa_config.py](sfa/generate_sfa_config.py) 生成的同一份单 VPN 配置。
+
+> [!NOTE]
+> **平台支持矩阵与诚实说明**
+>
+> | 端侧 / 平台 | 当前状态 | 说明 |
+> | :--- | :--- | :--- |
+> | **macOS 13+ 主机 + Android 原生 App + SFA 单 VPN** | ✅ 已实机完整验证 | 实测 5G IPv6 P2P 31ms、零串音、蓝牙热切换与 43 项回归全过 |
+> | **iPhone / iPad（Safari PWA + SFI 单 VPN）** | 🧪 实验性支持（待 iPhone 真机实测） | 已完成 PWA 图标/Manifest/Service Worker、子路径 `/voice/` 与 AudioWorklet 5 采样率校验；受 iOS 网页沙盒限制，**适合亮屏按住说话**，锁屏或切后台时系统会暂停网页麦克风 |
+> | **Windows / Linux 主机** | 📋 社区/规划中 | 核心音频 Hub 与唤醒引擎已跨平台，Windows 端可通过 WSL2 尝试，原生 Windows ConPTY 尚未实机验证 |
 
 ### 第五步：（推荐）出门 5G 压到 31ms：SFA 单 VPN + 路由器 IPv6
 
@@ -205,6 +218,7 @@ fola-voice-bridge/
 
 ## 📜 变更日志
 
+- **v0.6.3** — Web 端全面升级为 **Liquid Aurora 全屏 iOS/全平台 PWA**（含声场光环 `apple-touch-icon`、`manifest.webmanifest`、直通式 `sw.js`、iOS Safari 同步手势 `AudioContext` 解锁与 25s 看门狗），补充 iPhone/iPad 使用与平台兼容矩阵
 - **v0.6.2** — 全量修复 P0/P1/P2 安全与门控缺陷（断网重连强制闭麦清缓冲、自由模式手动闭麦立即生效、废弃过期 ASR 识别、15s 静默周期检查、英文词边界防误唤醒、繁简归一、电平静默衰减、安卓重连串行化/后台停刷新/真实路由与 AEC 状态显示），新增 27 项自动化回归单测
 - **v0.6.1** — 新增 **Acoustic Halo Core** 全密度安卓自适应桌面图标，重构中英文 GitHub 主页与视觉架构图
 - **v0.6.0** — 安卓客户端全新升级 **Liquid Aurora（液态极光球）** 原生硬件加速流体 UI 与毛玻璃滑出抽屉
